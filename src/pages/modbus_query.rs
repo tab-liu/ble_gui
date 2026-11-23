@@ -313,7 +313,7 @@ pub fn apply_query_poll_results(ui: &MainWindow, ctx: &AppContext) {
 
     if snapshot.items.is_empty() {
         if !ctx.ble.is_connected() {
-            reset_active_query_runtime(ui, ctx);
+            reset_all_query_runtime(ui, ctx);
         }
         return;
     }
@@ -397,30 +397,36 @@ fn persist_modbus_query(ctx: &AppContext, ui: &MainWindow) {
     }
 }
 
-fn reset_active_query_runtime(ui: &MainWindow, ctx: &AppContext) {
+/// 断开后每个标签上的读数都回到「等待查询」。名称和寄存器仍留在本机配置里。
+fn reset_all_query_runtime(ui: &MainWindow, ctx: &AppContext) {
     let tabs = ctx.state.borrow().modbus_query.tabs.clone();
-    let active = ui.get_active_modbus_tab() as usize;
-    let Some(tab) = tabs.row_data(active) else {
-        return;
-    };
-    let items_model = tab.items.clone();
-    let mut items_vec: Vec<ModbusQueryItem> = (0..items_model.row_count())
-        .filter_map(|i| items_model.row_data(i))
-        .collect();
-    let mut changed = false;
-    for item in &mut items_vec {
-        if item.status != QueryCardStatus::Pending {
-            crate::state::query::reset_item_runtime(item);
-            changed = true;
+    let mut any_changed = false;
+    for tab_index in 0..tabs.row_count() {
+        let Some(tab) = tabs.row_data(tab_index) else {
+            continue;
+        };
+        let items_model = tab.items.clone();
+        let mut items_vec: Vec<ModbusQueryItem> = (0..items_model.row_count())
+            .filter_map(|i| items_model.row_data(i))
+            .collect();
+        let mut changed = false;
+        for item in &mut items_vec {
+            if item.status != QueryCardStatus::Pending || item.result.as_str() != QUERY_PENDING_TEXT {
+                crate::state::query::reset_item_runtime(item);
+                changed = true;
+            }
+        }
+        if !changed {
+            continue;
+        }
+        any_changed = true;
+        for (index, item) in items_vec.into_iter().enumerate() {
+            items_model.set_row_data(index, item);
         }
     }
-    if !changed {
-        return;
+    if any_changed {
+        sync_active_query_items_from_tabs(ui, &tabs);
     }
-    for (index, item) in items_vec.into_iter().enumerate() {
-        items_model.set_row_data(index, item);
-    }
-    sync_active_query_items_from_tabs(ui, &tabs);
 }
 
 fn clone_query_item_for_copy(source: &ModbusQueryItem) -> ModbusQueryItem {

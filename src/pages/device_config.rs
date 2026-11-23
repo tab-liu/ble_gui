@@ -410,6 +410,7 @@ pub fn apply_config_poll_results(ui: &MainWindow, ctx: &AppContext) {
     sync_active_to_ui(ui, ctx);
 }
 
+/// 断开后清掉全部读回。未写入的设置草稿保留；从设备带回的常用选项恢复成默认项。
 fn reset_config_readback(ui: &MainWindow, ctx: &AppContext) {
     let (empty_result, empty_display, empty_hex, font) = empty_read();
     {
@@ -418,48 +419,73 @@ fn reset_config_readback(ui: &MainWindow, ctx: &AppContext) {
             let Some(mut item) = st.device_config.builtin_items.row_data(i) else {
                 continue;
             };
+            let mut changed = false;
+            if !item.awaiting {
+                item.awaiting = true;
+                item.status = "等待读取".into();
+                item.result_display = empty_display.clone();
+                item.result_hex = empty_hex.clone();
+                changed = true;
+            }
+            if !item.dirty {
+                if let Some(def) = BUILTIN_SETTINGS.get(i) {
+                    if def.widget == BuiltinControl::Choice {
+                        let default_write = def
+                            .enum_options
+                            .first()
+                            .map(|(_, value)| *value)
+                            .unwrap_or("");
+                        let enum_index = enum_index_for_value(default_write, def.enum_options);
+                        if item.write_value.as_str() != default_write || item.enum_index != enum_index {
+                            item.write_value = default_write.into();
+                            item.enum_index = enum_index;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if changed {
+                st.device_config.builtin_items.set_row_data(i, item);
+            }
+        }
+    }
+
+    let st = ctx.state.borrow();
+    let mut pending = Vec::new();
+    for group_index in 0..st.device_config.groups.row_count() {
+        let Some(group) = st.device_config.groups.row_data(group_index) else {
+            continue;
+        };
+        if group.builtin {
+            continue;
+        }
+        let mut items = items_vec(&group);
+        let mut changed = false;
+        for item in &mut items {
             if item.awaiting {
                 continue;
             }
             item.awaiting = true;
             item.status = "等待读取".into();
+            item.result = empty_result.clone();
             item.result_display = empty_display.clone();
             item.result_hex = empty_hex.clone();
-            st.device_config.builtin_items.set_row_data(i, item);
+            item.result_font_size = font;
+            changed = true;
+        }
+        if changed {
+            pending.push((
+                group_index,
+                group.slave_id.clone(),
+                group.title.clone(),
+                group.builtin,
+                items,
+            ));
         }
     }
-
-    let active = ui.get_active_config_group() as usize;
-    let st = ctx.state.borrow();
-    let Some(group) = st.device_config.groups.row_data(active) else {
-        return;
-    };
-    if group.builtin {
-        drop(st);
-        sync_active_to_ui(ui, ctx);
-        return;
-    }
-    let mut items = items_vec(&group);
-    let title = group.title.clone();
-    let slave_id = group.slave_id.clone();
-    let group_builtin = group.builtin;
     drop(st);
-
-    let mut changed = false;
-    for item in &mut items {
-        if item.awaiting {
-            continue;
-        }
-        item.awaiting = true;
-        item.status = "等待读取".into();
-        item.result = empty_result.clone();
-        item.result_display = empty_display.clone();
-        item.result_hex = empty_hex.clone();
-        item.result_font_size = font;
-        changed = true;
-    }
-    if changed {
-        write_group_items(ctx, active, slave_id, title, group_builtin, items);
+    for (group_index, slave_id, title, builtin, items) in pending {
+        write_group_items(ctx, group_index, slave_id, title, builtin, items);
     }
     sync_active_to_ui(ui, ctx);
 }
