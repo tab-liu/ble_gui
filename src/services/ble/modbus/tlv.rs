@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::rtu::{append_crc, verify_crc};
+use super::rtu::{append_crc, verify_crc, FC_WRITE_MULTIPLE};
 
 pub const REG_21000: u16 = 21000;
 pub const REG_IOT_STATUS: u16 = 3;
@@ -226,7 +226,7 @@ pub fn build_write_multiple(slave_id: u8, start: u16, values: &[u16]) -> Vec<u8>
     let byte_count = values.len() * 2;
     let mut frame = vec![
         slave_id,
-        0x10,
+        FC_WRITE_MULTIPLE,
         (start >> 8) as u8,
         start as u8,
         (values.len() >> 8) as u8,
@@ -241,11 +241,11 @@ pub fn build_write_multiple(slave_id: u8, start: u16, values: &[u16]) -> Vec<u8>
 }
 
 pub fn is_fc10_write_ack(frame: &[u8]) -> bool {
-    frame.len() == 8 && frame[1] == 0x10 && verify_crc(frame)
+    frame.len() == 8 && frame[1] == FC_WRITE_MULTIPLE && verify_crc(frame)
 }
 
 pub fn parse_tlv_response_packet(frame: &[u8]) -> Option<TlvResponsePacket> {
-    if frame.len() < 13 || frame[1] != 0x10 {
+    if frame.len() < 13 || frame[1] != FC_WRITE_MULTIPLE {
         return None;
     }
     let start = u16::from_be_bytes([frame[2], frame[3]]);

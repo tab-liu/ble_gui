@@ -9,12 +9,20 @@ pub const REG_WIFI_STA_SSID_COUNT: u16 = 16;
 /// `wifi_sta_password` 64 字节。
 pub const REG_WIFI_STA_PASSWORD: u16 = 12018;
 pub const REG_WIFI_STA_PASSWORD_COUNT: u16 = 32;
-/// `sta_enable`：低 8 位 `0xA5` 表示密码高 32 字节有效；bit8 开放式 WiFi。
+/// `sta_enable`：低 8 位 [`STA_PASSWORD_HIGH_MARK`] 表示密码高 32 字节有效；[`STA_OPEN_WIFI`] 为开放式 WiFi。
 pub const REG_WIFI_STA_ENABLE: u16 = 12050;
+/// 密码超过 32 字节时写入低 8 位，表示高 32 字节有效。
+pub const STA_PASSWORD_HIGH_MARK: u16 = 0x00A5;
+/// `sta_enable` bit8：无密码的开放式 WiFi。
+pub const STA_OPEN_WIFI: u16 = 1 << 8;
 /// `on_off.wifi_enable`（2bit，1=enable）。
 pub const REG_WIFI_ON_OFF: u16 = 12161;
-/// `link_status` u32：bit0 `wifi_sta`，bit6 `mqtt`。
+/// `link_status` u32：[`LINK_WIFI_STA`]、[`LINK_MQTT`]。
 pub const REG_LINK_STATUS: u16 = 11018;
+/// `link_status` bit0：STA 已连上路由器。
+pub const LINK_WIFI_STA: u64 = 1 << 0;
+/// `link_status` bit6：MQTT 已连上云端。
+pub const LINK_MQTT: u64 = 1 << 6;
 pub const REG_LINK_STATUS_COUNT: u16 = 2;
 /// 当前已关联 SSID。
 ///
@@ -51,10 +59,10 @@ pub fn is_wifi_poll_index(item_index: usize) -> bool {
 pub fn sta_enable_word(password: &str) -> u16 {
     let mut word = 0u16;
     if password.as_bytes().len() > 32 {
-        word |= 0x00A5;
+        word |= STA_PASSWORD_HIGH_MARK;
     }
     if password.is_empty() {
-        word |= 1 << 8;
+        word |= STA_OPEN_WIFI;
     }
     word
 }
@@ -62,7 +70,7 @@ pub fn sta_enable_word(password: &str) -> u16 {
 /// 从整数读回解析 `(wifi_sta, mqtt)`。
 pub fn parse_link_status(result: &str) -> (bool, bool) {
     let raw: u64 = result.trim().parse().unwrap_or(0);
-    ((raw & 1) != 0, (raw & (1 << 6)) != 0)
+    ((raw & LINK_WIFI_STA) != 0, (raw & LINK_MQTT) != 0)
 }
 
 pub fn parse_disconnect_reason(result: &str) -> u16 {

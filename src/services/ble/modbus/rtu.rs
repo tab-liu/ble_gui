@@ -2,6 +2,13 @@
 
 use std::io;
 
+pub(crate) const FC_READ_HOLDING: u8 = 0x03;
+pub(crate) const FC_READ_INPUT: u8 = 0x04;
+pub(crate) const FC_WRITE_SINGLE: u8 = 0x06;
+pub(crate) const FC_WRITE_MULTIPLE: u8 = 0x10;
+/// 功能码最高位：异常响应。
+pub(crate) const FC_EXCEPTION: u8 = 0x80;
+
 /// Modbus RTU CRC16（多项式 0xA001，低字节在前）。
 pub fn crc16(data: &[u8]) -> u16 {
     let mut crc: u16 = 0xFFFF;
@@ -39,7 +46,7 @@ pub fn verify_crc(frame: &[u8]) -> bool {
 pub fn build_read_holding(slave_id: u8, start: u16, count: u16) -> Vec<u8> {
     append_crc(vec![
         slave_id,
-        0x03,
+        FC_READ_HOLDING,
         (start >> 8) as u8,
         start as u8,
         (count >> 8) as u8,
@@ -51,7 +58,7 @@ pub fn build_read_holding(slave_id: u8, start: u16, count: u16) -> Vec<u8> {
 pub fn build_write_single(slave_id: u8, address: u16, value: u16) -> Vec<u8> {
     append_crc(vec![
         slave_id,
-        0x06,
+        FC_WRITE_SINGLE,
         (address >> 8) as u8,
         address as u8,
         (value >> 8) as u8,
@@ -73,13 +80,13 @@ pub fn parse_read_holding(response: &[u8], slave_id: u8, count: u16) -> io::Resu
             "Modbus 从机地址不匹配",
         ));
     }
-    if response[1] & 0x80 != 0 {
+    if response[1] & FC_EXCEPTION != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("Modbus 异常码 0x{:02X}", response[2]),
         ));
     }
-    if response[1] != 0x03 {
+    if response[1] != FC_READ_HOLDING {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "非读保持寄存器响应",
@@ -114,18 +121,18 @@ pub fn plain_modbus_frame_length(data: &[u8]) -> Option<usize> {
         return Some(0);
     }
     let function = data[1];
-    if function & 0x80 != 0 {
+    if function & FC_EXCEPTION != 0 {
         return Some(5);
     }
     match function {
-        0x03 | 0x04 => {
+        FC_READ_HOLDING | FC_READ_INPUT => {
             if data.len() < 3 {
                 return Some(0);
             }
             Some(3 + data[2] as usize + 2)
         }
-        0x06 => Some(8),
-        0x10 => {
+        FC_WRITE_SINGLE => Some(8),
+        FC_WRITE_MULTIPLE => {
             if data.len() < 8 {
                 return Some(0);
             }

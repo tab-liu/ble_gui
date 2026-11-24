@@ -78,14 +78,23 @@ pub fn ota_wire_version(version: u32) -> u32 {
     version / 100 * 100 + 99
 }
 
+/// OTA Start 寄存器 705 的高字节。
+const GROUP_INV: u16 = 0x0100;
+const GROUP_PACK: u16 = 0x0200;
+const GROUP_IOT: u16 = 0x0300;
+const GROUP_LCD: u16 = 0x0400;
+const GROUP_CHARGE: u16 = 0x0700;
+/// OTA Start 载荷首寄存器，固定为 1。
+const OTA_START_CMD: u16 = 0x0001;
+
 /// OTA Start 寄存器 705：高字节 = GROUP_*（1 INV / 2 PACK / 3 IOT / 4 LCD / 7 CHARGE）。
 pub fn ota_group_word(firmware_type: u8) -> u16 {
     match firmware_type {
-        0 => 0x0300,      // DEVICE_IOT → GROUP_IOT
-        3..=10 => 0x0200, // BMS / PACK* → GROUP_PACK
-        11 | 12 => 0x0400, // HMI → GROUP_LCD
-        16 => 0x0700,     // DEVICE_DC_DC → GROUP_CHARGE
-        _ => 0x0100,      // ARM / DSP / HUB → GROUP_INV
+        0 => GROUP_IOT,          // DEVICE_IOT
+        3..=10 => GROUP_PACK,    // BMS / PACK*
+        11 | 12 => GROUP_LCD,    // HMI
+        16 => GROUP_CHARGE,      // DEVICE_DC_DC
+        _ => GROUP_INV,          // ARM / DSP / HUB
     }
 }
 
@@ -158,7 +167,7 @@ pub fn build_ota_start_request(slave_id: u8, firmware_type: u8, version: u32, fi
         slave_id,
         OTA_START_REG,
         &[
-            0x0001,
+            OTA_START_CMD,
             firmware_type as u16,
             (ota_version & 0xFFFF) as u16,
             (ota_version >> 16) as u16,

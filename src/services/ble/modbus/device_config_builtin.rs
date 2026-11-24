@@ -50,6 +50,17 @@ pub const CLOUD_URL_OPTIONS: &[(&str, &str)] = &[
 ///
 /// 各位域 2bit：`0=无效, 1=enable, 2=disable`。选项对应功能×使能/禁用，写入时只 RMW 该位域。
 pub const IOT_ENABLE_MIX1_REGISTER: u16 = 12170;
+pub const MIX1_FIELD_WIDTH: u8 = 2;
+pub const MIX1_ENABLE: u16 = 1;
+pub const MIX1_DISABLE: u16 = 2;
+/// bit1/0：IOT 模块并机排序。
+pub const MIX1_IOT_BIT: u8 = 0;
+/// bit3/2：INV 模块并机排序。
+pub const MIX1_INV_BIT: u8 = 2;
+/// bit5/4：PACK 模块并机排序。
+pub const MIX1_PACK_BIT: u8 = 4;
+/// bit7/6：设备绑定。
+pub const MIX1_BIND_BIT: u8 = 6;
 
 /// `trigger_BIND`：bit7/6，设备绑定（默认选项，写入 1=enable）。
 pub const BIND_OPTION_DEVICE: &str = "bind";
@@ -72,19 +83,19 @@ pub const PARALLEL_DEVICE_PREFIX: &str = "HA1";
 pub fn bind_trigger_field(option: &str) -> Option<RegisterFieldPatch> {
     let (kind, value_text) = option.trim().split_once(':')?;
     let value: u16 = value_text.parse().ok()?;
-    if value != 1 && value != 2 {
+    if value != MIX1_ENABLE && value != MIX1_DISABLE {
         return None;
     }
     let start_bit = match kind {
-        "iot" => 0,
-        "inv" => 2,
-        "pack" => 4,
-        "bind" => 6,
+        "iot" => MIX1_IOT_BIT,
+        "inv" => MIX1_INV_BIT,
+        "pack" => MIX1_PACK_BIT,
+        "bind" => MIX1_BIND_BIT,
         _ => return None,
     };
     Some(RegisterFieldPatch {
         start_bit,
-        width: 2,
+        width: MIX1_FIELD_WIDTH,
         value,
     })
 }

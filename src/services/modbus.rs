@@ -55,28 +55,36 @@ pub struct SubDevice {
 }
 
 impl SubDevice {
+    /// 21000 状态字。
+    pub const ONLINE: u16 = 1 << 0;
+    pub const UPDATE_NEED: u16 = 1 << 1;
+    pub const ALARM: u16 = 1 << 2;
+    pub const PROTECT: u16 = 1 << 3;
+    pub const SYSTEM_ON: u16 = 1 << 4;
+    pub const BAT_ALARM: u16 = 1 << 5;
+
     pub fn online(&self) -> bool {
-        self.state & 0x0001 != 0
+        self.state & Self::ONLINE != 0
     }
 
     pub fn update_need(&self) -> bool {
-        self.state & 0x0002 != 0
+        self.state & Self::UPDATE_NEED != 0
     }
 
     pub fn alarm(&self) -> bool {
-        self.state & 0x0004 != 0
+        self.state & Self::ALARM != 0
     }
 
     pub fn protect(&self) -> bool {
-        self.state & 0x0008 != 0
+        self.state & Self::PROTECT != 0
     }
 
     pub fn system_on(&self) -> bool {
-        self.state & 0x0010 != 0
+        self.state & Self::SYSTEM_ON != 0
     }
 
     pub fn bat_alarm(&self) -> bool {
-        self.state & 0x0020 != 0
+        self.state & Self::BAT_ALARM != 0
     }
 
     pub fn sn_text(&self) -> String {

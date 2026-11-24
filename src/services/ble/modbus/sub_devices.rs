@@ -5,7 +5,7 @@
 
 use log::info;
 
-use super::rtu::verify_crc;
+use super::rtu::{verify_crc, FC_WRITE_MULTIPLE};
 use super::tlv::REG_21000;
 use crate::services::modbus::{SharedModbusLive, SubDevice};
 
@@ -25,7 +25,7 @@ pub struct SubDeviceReport {
 
 /// 解析设备主动上报的 21000 绑定帧；TLV（40004）与写应答返回 None。
 pub fn parse_reg21000_report_frame(frame: &[u8]) -> Option<SubDeviceReport> {
-    if frame.len() < 13 || frame[1] != 0x10 {
+    if frame.len() < 13 || frame[1] != FC_WRITE_MULTIPLE {
         return None;
     }
     let start = u16::from_be_bytes([frame[2], frame[3]]);
