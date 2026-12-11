@@ -1,6 +1,6 @@
 //! BLE OTA：OTA Start（寄存器 700）+ XMODEM-1K。
 //!
-//! - IOT（type=0）：只有蓝牙阶段。EOT ACK 后设备 `iot_ota_end()` 并重启，不再读 720 分发。
+//! - IOT（type=0，含 ESP 与 LE5010）：只有蓝牙阶段。EOT ACK 后设备结束自身升级并重启，不再读 720 分发。
 //! - 子设备：EOT 后再读 720～768，等 IOT 经 CAN 刷完。
 //! - Start 后不等 0x10 应答，等 `'C'`(0x43)
 //! - 数据块 1029 字节（STX + 序号 + 反码 + 1024 + CRC16-XMODEM）
@@ -98,7 +98,7 @@ pub fn ota_group_word(firmware_type: u8) -> u16 {
     }
 }
 
-/// type=0 且 Group=IOT 时设备走 `iot_ota_end()` + `esp_restart()`，没有 CAN 分发。
+/// type=0（ESP 与 LE5010）走设备自身升级，EOT 后不再读 720，进度只有一段。
 pub(crate) fn is_iot_self_upgrade(firmware_type: u8) -> bool {
     firmware_type == 0
 }

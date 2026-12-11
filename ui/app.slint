@@ -109,6 +109,9 @@ export component MainWindow inherits Window {
     in-out property <string> firmware-file-size;
     in-out property <string> firmware-md5;
     in-out property <string> firmware-type-text;
+    in-out property <bool> firmware-type-manual;
+    in-out property <[string]> firmware-type-options;
+    in-out property <int> firmware-type-index;
     in-out property <string> firmware-image-version;
     in-out property <string> firmware-ota-version;
     in-out property <string> firmware-layout-text;
@@ -215,6 +218,7 @@ export component MainWindow inherits Window {
     callback firmware-stop();
     callback firmware-ota-version-edited(string);
     callback firmware-force-toggled(bool);
+    callback firmware-type-selected(int);
     callback dialog-confirm();
     callback dialog-cancel();
     callback toggle-theme-quick();
@@ -442,6 +446,9 @@ export component MainWindow inherits Window {
                             firmware-file-size: root.firmware-file-size;
                             firmware-md5: root.firmware-md5;
                             firmware-type-text: root.firmware-type-text;
+                            firmware-type-manual: root.firmware-type-manual;
+                            firmware-type-options: root.firmware-type-options;
+                            firmware-type-index <=> root.firmware-type-index;
                             firmware-image-version: root.firmware-image-version;
                             firmware-ota-version <=> root.firmware-ota-version;
                             firmware-dev-model: root.firmware-dev-model;
@@ -463,6 +470,7 @@ export component MainWindow inherits Window {
                             stop-upgrade => { root.firmware-stop(); }
                             ota-version-edited(text) => { root.firmware-ota-version-edited(text); }
                             force-toggled(on) => { root.firmware-force-toggled(on); }
+                            type-selected(index) => { root.firmware-type-selected(index); }
                             copy-text(text) => { root.copy-text(text); }
                         }
 

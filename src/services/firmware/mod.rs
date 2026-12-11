@@ -2,10 +2,10 @@
 //!
 //! 传输由 BLE worker 走两条路径：OTA Start + XMODEM-1K，或本机 HTTP + BLE `00 09` JSON。
 //!
-//! - `> 1MB`：视为 IOT 整包，不解析 POWEROAK 头，类型固定为 [`header`] 中的 IOT=0
-//! - 否则先按 8 位头、再按 TI 16 位 Word 头识别 `POWEROAK`
+//! 识别顺序：POWEROAK（ARM/DSP 等）→ ESP 镜像（IOT）→ LE5010（下发类型仍是 IOT）。
+//! 都不是时保留文件，等用户手动选类型。
 //!
-//! 进度：IOT 自升级只有传输阶段（0–100）；子设备固件传输占 0–50，IOT→CAN 占 50–100。
+//! 进度：类型 0（ESP IOT 与 LE5010）只有传输阶段（0–100）；其余固件传输占 0–50，IOT→CAN 占 50–100。
 //! 当前阶段写在 `stage_text`。
 
 use std::cell::RefCell;
@@ -141,6 +141,10 @@ pub struct FirmwareSnapshot {
     pub can_stop: bool,
     pub part_mismatch: bool,
     pub force: bool,
+    /// 自动识别失败，界面显示类型下拉框。
+    pub type_manual: bool,
+    /// 下拉框下标。0 是「请选择类型」，其后与 [`header::TYPE_NAMES`] 对齐。
+    pub type_index: i32,
 }
 
 struct SelectedFile {
@@ -261,6 +265,7 @@ impl FirmwareService {
         let ota = self.ota.lock().ok();
         let version_ok = parse_ota_version_text(&inner.ota_version_text).is_ok();
         let parse_ok = inner.selected.is_some();
+        let type_ready = inner.selected.as_ref().is_some_and(|sel| sel.info.type_ready);
         let running = ota.as_ref().is_some_and(|g| g.running);
         let ota_phase = ota.as_ref().map(|g| g.phase).unwrap_or(FirmwarePhase::Idle);
         let phase = if running {
@@ -279,7 +284,13 @@ impl FirmwareService {
                     sel.name.clone(),
                     format_size(sel.size),
                     sel.md5.clone(),
-                    format!("{}  ·  {}", sel.info.type_name(), sel.info.type_code),
+                    if sel.info.layout == header::HeaderLayout::Le5010 {
+                        "LE5010".into()
+                    } else if !sel.info.type_ready {
+                        "未选择".into()
+                    } else {
+                        format!("{}  ·  {}", sel.info.type_name(), sel.info.type_code)
+                    },
                     sel.info.version_text(),
                     sel.info.layout.label().to_string(),
                     if sel.info.parse_source.is_empty() {
@@ -379,7 +390,12 @@ impl FirmwareService {
             elapsed_text,
             result_text,
             fail_reason,
-            can_start: parse_ok && version_ok && device_connected && !running && stale.is_none(),
+            can_start: parse_ok
+                && type_ready
+                && version_ok
+                && device_connected
+                && !running
+                && stale.is_none(),
             can_stop: running,
             part_mismatch: (mismatch.is_some() || stale.is_some())
                 && inner.parse_error.is_none()
@@ -387,7 +403,68 @@ impl FirmwareService {
                 && ota_phase != FirmwarePhase::Success
                 && ota_phase != FirmwarePhase::Failed,
             force: inner.force,
+            type_manual: inner
+                .selected
+                .as_ref()
+                .is_some_and(|sel| sel.info.layout == header::HeaderLayout::Unknown),
+            type_index: inner
+                .selected
+                .as_ref()
+                .map(manual_type_index)
+                .unwrap_or(0),
         }
+    }
+
+    /// 未自动识别时，由下拉框写入类型。下标 0 表示尚未选择。
+    pub fn set_manual_type_index(&self, index: i32) {
+        if self.is_running() {
+            return;
+        }
+        let mut inner = self.inner.borrow_mut();
+        let manual = inner
+            .selected
+            .as_ref()
+            .is_some_and(|sel| sel.info.layout == header::HeaderLayout::Unknown);
+        if !manual {
+            return;
+        }
+        let current = inner.selected.as_ref().map(manual_type_index).unwrap_or(0);
+        if current == index {
+            return;
+        }
+        let device_iot = inner.device_iot_version;
+        let device_software = inner.device_software.clone();
+        let auto = inner.ota_version_auto;
+        let picked = {
+            let sel = inner.selected.as_mut().expect("manual file");
+            if index <= 0 || index as usize > header::TYPE_NAMES.len() {
+                sel.info.type_ready = false;
+                sel.info.type_code = 0;
+                sel.info.version = 0;
+                None
+            } else {
+                sel.info.type_code = (index - 1) as u8;
+                sel.info.type_ready = true;
+                sel.info.version = 0;
+                Some(sel.info.clone())
+            }
+        };
+        let Some(info) = picked else {
+            if auto {
+                inner.ota_version_text.clear();
+            }
+            inner.stage_text = "请选择固件类型".into();
+            inner.status_text = "未能自动识别，请手动选择类型".into();
+            return;
+        };
+        if auto {
+            inner.ota_version_text = auto_ota_version_text(&info, device_iot, &device_software);
+        }
+        inner.stage_text = "已验证，等待升级".into();
+        inner.status_text.clear();
+        inner.phase = FirmwarePhase::Ready;
+        inner.result_text = "待升级".into();
+        inner.fail_reason.clear();
     }
 
     pub fn pick_file(&self) -> bool {
@@ -434,6 +511,13 @@ impl FirmwareService {
                 inner.phase = FirmwarePhase::Failed;
                 inner.result_text = "升级失败".into();
                 inner.fail_reason = "未选择有效固件".into();
+                inner.status_text = inner.fail_reason.clone();
+                return None;
+            }
+            if inner.selected.as_ref().is_some_and(|sel| !sel.info.type_ready) {
+                inner.phase = FirmwarePhase::Failed;
+                inner.result_text = "升级失败".into();
+                inner.fail_reason = "请先选择固件类型".into();
                 inner.status_text = inner.fail_reason.clone();
                 return None;
             }
@@ -677,13 +761,20 @@ impl FirmwareService {
                     inner.device_iot_version,
                     &inner.device_software,
                 );
+                let ready = selected.info.type_ready;
                 inner.selected = Some(selected);
                 inner.parse_error = None;
                 inner.phase = FirmwarePhase::Ready;
-                inner.stage_text = "已验证，等待升级".into();
-                inner.result_text = "待升级".into();
+                if ready {
+                    inner.stage_text = "已验证，等待升级".into();
+                    inner.result_text = "待升级".into();
+                    inner.status_text.clear();
+                } else {
+                    inner.stage_text = "请选择固件类型".into();
+                    inner.result_text = "待选择类型".into();
+                    inner.status_text = "未能自动识别，请手动选择类型".into();
+                }
                 inner.fail_reason.clear();
-                inner.status_text.clear();
             }
             Err(err) => {
                 let mut inner = self.inner.borrow_mut();
@@ -728,11 +819,22 @@ fn inspect_file(path: &Path) -> Result<SelectedFile, String> {
     })
 }
 
+fn manual_type_index(sel: &SelectedFile) -> i32 {
+    if sel.info.layout == header::HeaderLayout::Unknown && sel.info.type_ready {
+        i32::from(sel.info.type_code) + 1
+    } else {
+        0
+    }
+}
+
 fn auto_ota_version_text(
     info: &FirmwareInfo,
     device_iot: Option<u32>,
     device_software: &[(u16, u32)],
 ) -> String {
+    if !info.type_ready {
+        return String::new();
+    }
     if let Some(dev) = matching_device_version(
         info.type_code,
         info.version,
@@ -742,12 +844,15 @@ fn auto_ota_version_text(
         return part_number_wire(dev).to_string();
     }
     if info.version != 0 {
-        part_number_wire(info.version).to_string()
-    } else if let Some(v) = device_iot {
-        part_number_wire(v).to_string()
-    } else {
-        IOT_DEFAULT_OTA_VERSION.to_string()
+        return part_number_wire(info.version).to_string();
     }
+    if info.type_code == 0 {
+        if let Some(v) = device_iot {
+            return part_number_wire(v).to_string();
+        }
+        return IOT_DEFAULT_OTA_VERSION.to_string();
+    }
+    String::new()
 }
 
 fn upgrade_compare_version(file_version: u32, ota_version_text: &str) -> u32 {
@@ -930,9 +1035,11 @@ mod tests {
             dev_model: String::new(),
             esp_version: String::new(),
             parse_source: String::new(),
+            type_ready: true,
         };
         assert_eq!(auto_ota_version_text(&info, None, &[]), "100650199");
         info.version = 0;
+        info.type_code = 0;
         info.layout = header::HeaderLayout::IotRaw;
         assert_eq!(auto_ota_version_text(&info, Some(100600108), &[]), "100600199");
         assert_eq!(auto_ota_version_text(&info, None, &[]), IOT_DEFAULT_OTA_VERSION.to_string());

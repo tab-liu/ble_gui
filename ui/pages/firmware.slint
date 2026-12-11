@@ -1,7 +1,7 @@
-import { VerticalBox, LineEdit, CheckBox } from "std-widgets.slint";
+import { VerticalBox, LineEdit, CheckBox, ComboBox } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { FirmwarePhase } from "../types.slint";
-import { CopyableInfoRow, CopyFmt } from "../components/copyable_info_row.slint";
+import { CopyableInfoRow, CopyFmt, FieldLabel } from "../components/copyable_info_row.slint";
 
 component FwActionButton inherits Rectangle {
     in property <string> text;
@@ -65,6 +65,9 @@ export component FirmwarePage inherits VerticalBox {
     in property <string> firmware-file-size;
     in property <string> firmware-md5;
     in property <string> firmware-type-text;
+    in property <bool> firmware-type-manual;
+    in property <[string]> firmware-type-options;
+    in-out property <int> firmware-type-index;
     in property <string> firmware-image-version;
     in-out property <string> firmware-ota-version;
     in property <string> firmware-dev-model;
@@ -87,6 +90,7 @@ export component FirmwarePage inherits VerticalBox {
     callback stop-upgrade();
     callback ota-version-edited(string);
     callback force-toggled(bool);
+    callback type-selected(int);
     callback copy-text(string);
 
     property <color> result-color: root.firmware-phase == FirmwarePhase.success ? Theme.success
@@ -273,7 +277,30 @@ export component FirmwarePage inherits VerticalBox {
                         height: 18px;
                     }
 
-                    CopyableInfoRow { label: "类型"; value: root.firmware-type-text; copy-text(t) => { root.copy-text(t); } }
+                    if !root.firmware-type-manual: CopyableInfoRow {
+                        label: "类型";
+                        value: root.firmware-type-text;
+                        copy-text(t) => { root.copy-text(t); }
+                    }
+                    if root.firmware-type-manual: HorizontalLayout {
+                        height: 36px;
+                        spacing: 8px;
+                        FieldLabel { caption: "类型"; }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: root.firmware-type-options;
+                            current-index <=> root.firmware-type-index;
+                            enabled: root.firmware-phase != FirmwarePhase.running;
+                            selected(_) => { root.type-selected(root.firmware-type-index); }
+                        }
+                    }
+                    if root.firmware-type-manual && root.firmware-type-index == 0: Text {
+                        min-height: 18px;
+                        text: "未能自动识别，请选择类型";
+                        color: Theme.warning;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
                     CopyableInfoRow { label: "文件版本"; value: root.firmware-image-version; copy-text(t) => { root.copy-text(t); } }
                     CopyableInfoRow { label: "项目代号"; value: root.firmware-dev-model; copy-text(t) => { root.copy-text(t); } }
                     CopyableInfoRow { label: "MD5"; value: root.firmware-md5; copy-text(t) => { root.copy-text(t); } }

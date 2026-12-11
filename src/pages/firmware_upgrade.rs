@@ -1,12 +1,17 @@
 //! 固件升级页：选文件、识别头；BLE XMODEM 或本机 HTTP + `00 09`。
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::refresh;
+use crate::services::firmware::header::TYPE_NAMES;
 use crate::state::AppContext;
 use crate::ui::MainWindow;
 
 pub fn wire(ui: &MainWindow, ctx: &AppContext) {
+    let mut labels = vec![SharedString::from("请选择类型")];
+    labels.extend(TYPE_NAMES.iter().copied().map(SharedString::from));
+    ui.set_firmware_type_options(ModelRc::new(VecModel::from(labels)));
+
     let ui_weak = ui.as_weak();
     let ctx_pick = ctx.clone();
     ui.on_firmware_pick_file(move || {
@@ -37,6 +42,14 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         let ui = ui_weak.unwrap();
         ctx_force.firmware.set_force(on);
         refresh(&ui, &ctx_force);
+    });
+
+    let ui_weak = ui.as_weak();
+    let ctx_type = ctx.clone();
+    ui.on_firmware_type_selected(move |index| {
+        let ui = ui_weak.unwrap();
+        ctx_type.firmware.set_manual_type_index(index);
+        refresh(&ui, &ctx_type);
     });
 
     let ui_weak = ui.as_weak();

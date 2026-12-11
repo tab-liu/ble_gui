@@ -664,6 +664,10 @@ pub fn refresh_firmware(ui: &MainWindow, snap: &FirmwareSnapshot) {
     ui.set_firmware_file_size(snap.file_size_text.clone().into());
     ui.set_firmware_md5(snap.md5.clone().into());
     ui.set_firmware_type_text(snap.type_text.clone().into());
+    ui.set_firmware_type_manual(snap.type_manual);
+    if ui.get_firmware_type_index() != snap.type_index {
+        ui.set_firmware_type_index(snap.type_index);
+    }
     ui.set_firmware_image_version(snap.image_version.clone().into());
     if ui.get_firmware_ota_version().as_str() != snap.ota_version_text {
         ui.set_firmware_ota_version(snap.ota_version_text.clone().into());

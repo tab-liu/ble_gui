@@ -1,16 +1,16 @@
-//! 固件头识别：IOT 整包（>1MB，不解析 POWEROAK）或自动区分 8 位 / TI 16 位 Word。
+//! 固件头识别。顺序：POWEROAK（8 位 / TI 16 位）→ ESP 镜像头 → LE5010。
+//! 都不是时留下文件，由界面手动选类型。不再按文件大小判断 IOT。
 //!
 //! 类型枚举对齐 `ref/dev`：`DEVICE_IOT = 0`，不要用 Studio 显示表里的「IOT=4」。
+//! LE5010 模块只在 `DEVICE_IOT` 时启动 XMODEM，因此识别结果的类型码也是 0，进度只走一段。
 
-/// 大于此大小视为 IOT 整包，跳过 POWEROAK 头。
-pub const IOT_MIN_BYTES: u64 = 1024 * 1024;
 /// 拒绝过大文件，避免误把非固件拖进来。
 pub const FIRMWARE_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 const MAGIC: &[u8; 8] = b"POWEROAK";
 const ESP_APP_DESC_MAGIC: u32 = 0xABCD_5432;
 
-const TYPE_NAMES: &[&str] = &[
+pub const TYPE_NAMES: &[&str] = &[
     "IOT",
     "ARM",
     "DSP",
@@ -35,20 +35,26 @@ const TYPE_NAMES: &[&str] = &[
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderLayout {
-    /// ESP/IOT 整包，无 POWEROAK 头。
+    /// ESP 应用镜像，类型按 IOT。
     IotRaw,
     /// 普通 MCU：每字节紧密排列。
     Packed8,
     /// TI C2000：逻辑字节占一个 16-bit word，取低字节。
     TiWord16,
+    /// 凌思 LE5010。下发类型仍是 IOT=0，进度只走蓝牙一段。
+    Le5010,
+    /// 没有可用的自动特征，等用户选类型。
+    Unknown,
 }
 
 impl HeaderLayout {
     pub fn label(self) -> &'static str {
         match self {
-            Self::IotRaw => "IOT 整包",
+            Self::IotRaw => "ESP 镜像",
             Self::Packed8 => "8 位布局",
             Self::TiWord16 => "TI 16 位 Word 布局",
+            Self::Le5010 => "LE5010",
+            Self::Unknown => "未识别",
         }
     }
 }
@@ -65,10 +71,18 @@ pub struct FirmwareInfo {
     pub esp_version: String,
     /// 版本字段在文件中的来源（偏移 / 结构体字段），供 UI 与日志对照。
     pub parse_source: String,
+    /// 自动识别成功，或用户已手动选定类型。
+    pub type_ready: bool,
 }
 
 impl FirmwareInfo {
     pub fn type_name(&self) -> String {
+        if self.layout == HeaderLayout::Le5010 {
+            return "LE5010".into();
+        }
+        if !self.type_ready {
+            return "未选择".into();
+        }
         format_software_name(self.type_code as u16, self.version)
     }
 
@@ -161,7 +175,8 @@ pub fn wire_version_for_device(requested: u32, device_version: u32) -> u32 {
     }
 }
 
-/// 按文件大小 + 开头字节分类。`data` 至少应覆盖头区（IOT 建议 ≥256 字节）。
+/// 按开头字节分类。`data` 至少应覆盖头区（ESP 建议 ≥256 字节）。
+/// 认不出时返回 [`HeaderLayout::Unknown`]，`type_ready` 为 false。
 pub fn classify(file_size: u64, data: &[u8]) -> Result<FirmwareInfo, String> {
     if file_size == 0 {
         return Err("文件为空".into());
@@ -173,37 +188,33 @@ pub fn classify(file_size: u64, data: &[u8]) -> Result<FirmwareInfo, String> {
             FIRMWARE_MAX_BYTES / (1024 * 1024)
         ));
     }
-    if file_size > IOT_MIN_BYTES {
-        log::debug!(
-            target: "ble_gui::firmware",
-            "按大小判定为 IOT 整包：{file_size} 字节 > {IOT_MIN_BYTES}，跳过 POWEROAK 头"
-        );
-        if let Some(pos) = find_bytes(data, MAGIC) {
-            log::debug!(
-                target: "ble_gui::firmware",
-                "文件中仍发现 POWEROAK（未使用）@ 0x{pos:X}（{pos}）"
-            );
-        }
-        let extracted = extract_esp_app_desc(data);
-        return Ok(FirmwareInfo {
-            layout: HeaderLayout::IotRaw,
-            type_code: 0,
-            version: 0,
-            image_size: 0,
-            crc32: 0,
-            dev_model: extracted.project_name,
-            esp_version: extracted.version,
-            parse_source: extracted.source,
-        });
-    }
-
     if let Some(info) = parse_packed8(data) {
         return Ok(info);
     }
     if let Some(info) = parse_ti16(data) {
         return Ok(info);
     }
-    Err("无法识别固件头：不是 POWEROAK（8 位或 TI 16 位），且小于 1MB 不能当作 IOT 整包".into())
+    if let Some(info) = parse_esp(data) {
+        return Ok(info);
+    }
+    if let Some(info) = parse_le5010(data) {
+        return Ok(info);
+    }
+    Ok(unrecognized())
+}
+
+fn unrecognized() -> FirmwareInfo {
+    FirmwareInfo {
+        layout: HeaderLayout::Unknown,
+        type_code: 0,
+        version: 0,
+        image_size: 0,
+        crc32: 0,
+        dev_model: String::new(),
+        esp_version: String::new(),
+        parse_source: "没有 POWEROAK、ESP 镜像头或 LE5010 特征".into(),
+        type_ready: false,
+    }
 }
 
 fn parse_packed8(data: &[u8]) -> Option<FirmwareInfo> {
@@ -226,6 +237,7 @@ fn parse_packed8(data: &[u8]) -> Option<FirmwareInfo> {
         dev_model: ascii_trim(&data[9..21]),
         esp_version: String::new(),
         parse_source: "POWEROAK 8 位头 · Version u32 @ 偏移 21 (0x15)".into(),
+        type_ready: true,
     })
 }
 
@@ -261,6 +273,7 @@ fn parse_ti16(data: &[u8]) -> Option<FirmwareInfo> {
         dev_model: ascii_trim(&model_raw),
         esp_version: String::new(),
         parse_source: "POWEROAK TI 16 位头 · Version @ 0x2C".into(),
+        type_ready: true,
     })
 }
 
@@ -278,8 +291,16 @@ fn ascii_trim(bytes: &[u8]) -> String {
         .to_string()
 }
 
+/// ESP-IDF 镜像头首字节。
+const ESP_IMAGE_MAGIC: u8 = 0xE9;
 /// ESP-IDF：`esp_image_header_t`(24) + 首段 `esp_image_segment_header_t`(8) 之后是 `esp_app_desc_t`。
 const ESP_APP_DESC_STD_OFF: usize = 32;
+
+/// LE5010 RAM 在地址 0，大小 48KB；应用 Flash 在 `0x18000000`，共 512KB。
+const LE5010_RAM_END: u32 = 0xC000;
+const LE5010_FLASH_BASE: u32 = 0x1800_0000;
+const LE5010_FLASH_END: u32 = 0x1808_0000;
+const LE5010_MARKER: &[u8] = b"LS5010_module";
 const APP_DESC_VERSION_OFF: usize = 16;
 const APP_DESC_VERSION_LEN: usize = 32;
 const APP_DESC_PROJECT_OFF: usize = 48;
@@ -293,6 +314,108 @@ struct EspAppDesc {
     source: String,
 }
 
+fn parse_esp(data: &[u8]) -> Option<FirmwareInfo> {
+    find_esp_app(data)?;
+    let extracted = extract_esp_app_desc(data);
+    Some(FirmwareInfo {
+        layout: HeaderLayout::IotRaw,
+        type_code: 0,
+        version: 0,
+        image_size: 0,
+        crc32: 0,
+        dev_model: extracted.project_name,
+        esp_version: extracted.version,
+        parse_source: extracted.source,
+        type_ready: true,
+    })
+}
+
+/// 标准 `app.bin` 在偏移 0；带 bootloader 的整片镜像则在后面某处。
+fn find_esp_app(data: &[u8]) -> Option<usize> {
+    if esp_app_at(data, 0) {
+        return Some(0);
+    }
+    find_u32_le(data, ESP_APP_DESC_MAGIC).into_iter().find(|hit| {
+        *hit >= ESP_APP_DESC_STD_OFF && esp_app_at(data, hit - ESP_APP_DESC_STD_OFF)
+    })
+}
+
+fn esp_app_at(data: &[u8], off: usize) -> bool {
+    if data.get(off).copied() != Some(ESP_IMAGE_MAGIC) {
+        return false;
+    }
+    let seg = data.get(off + 1).copied().unwrap_or(0);
+    if !(1..=16).contains(&seg) {
+        return false;
+    }
+    let magic_off = off + ESP_APP_DESC_STD_OFF;
+    data.get(magic_off..magic_off + 4)
+        .is_some_and(|bytes| bytes == ESP_APP_DESC_MAGIC.to_le_bytes())
+}
+
+fn parse_le5010(data: &[u8]) -> Option<FirmwareInfo> {
+    let vector = le5010_vector(data);
+    let marker = find_bytes(data, LE5010_MARKER);
+    if vector.is_none() && marker.is_none() {
+        return None;
+    }
+    let version = marker.map(|off| le5010_version(data, off)).unwrap_or(0);
+    let parse_source = match (vector, marker) {
+        (Some((sp, reset)), Some(off)) => format!(
+            "LE5010 向量表 SP=0x{sp:08X} RESET=0x{reset:08X}，LS5010_module @ 0x{off:X}"
+        ),
+        (Some((sp, reset)), None) => {
+            format!("LE5010 向量表 SP=0x{sp:08X} RESET=0x{reset:08X}")
+        }
+        (None, Some(off)) => format!("LS5010_module @ 0x{off:X}"),
+        (None, None) => String::new(),
+    };
+    Some(FirmwareInfo {
+        layout: HeaderLayout::Le5010,
+        type_code: 0,
+        version,
+        image_size: 0,
+        crc32: 0,
+        dev_model: "LS5010".into(),
+        esp_version: String::new(),
+        parse_source,
+        type_ready: true,
+    })
+}
+
+fn le5010_vector(data: &[u8]) -> Option<(u32, u32)> {
+    if data.len() < 8 {
+        return None;
+    }
+    let sp = u32::from_le_bytes(data[0..4].try_into().ok()?);
+    let reset = u32::from_le_bytes(data[4..8].try_into().ok()?);
+    if !(0x100..LE5010_RAM_END).contains(&sp) || sp % 8 != 0 {
+        return None;
+    }
+    if reset & 1 != 1 {
+        return None;
+    }
+    let addr = reset & !1;
+    if !(LE5010_FLASH_BASE..LE5010_FLASH_END).contains(&addr) {
+        return None;
+    }
+    Some((sp, reset))
+}
+
+/// `soft_info_t`：20 字节芯片名后紧跟小端版本号。
+fn le5010_version(data: &[u8], marker_at: usize) -> u32 {
+    let off = marker_at + 20;
+    let Some(bytes) = data.get(off..off + 4) else {
+        return 0;
+    };
+    let version = u32::from_le_bytes(bytes.try_into().unwrap_or([0; 4]));
+    if (10_000..1_000_000_000).contains(&version) {
+        version
+    } else {
+        0
+    }
+}
+
 fn extract_esp_app_desc(data: &[u8]) -> EspAppDesc {
     let hits = find_u32_le(data, ESP_APP_DESC_MAGIC);
     if hits.is_empty() {
@@ -303,9 +426,7 @@ fn extract_esp_app_desc(data: &[u8]) -> EspAppDesc {
         return EspAppDesc {
             version: String::new(),
             project_name: String::new(),
-            source: format!(
-                "仅按大小 > {IOT_MIN_BYTES} 判为 IOT，文件中无 ESP app_desc (0xABCD5432)"
-            ),
+            source: "未找到 ESP app_desc (0xABCD5432)".into(),
         };
     }
     let listed = hits
@@ -479,20 +600,76 @@ mod tests {
     }
 
     #[test]
-    fn oversized_file_is_iot_without_header() {
-        let mut data = vec![0u8; 256];
-        data[0..8].copy_from_slice(MAGIC); // 即使有 POWEROAK 也不解析
-        let info = classify(IOT_MIN_BYTES + 1, &data).unwrap();
-        assert_eq!(info.layout, HeaderLayout::IotRaw);
-        assert_eq!(info.type_code, 0);
-        assert_eq!(info.type_name(), "IOT");
+    fn large_file_still_parses_poweroak() {
+        let data = packed8_sample();
+        let info = classify(2 * 1024 * 1024, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::Packed8);
+        assert_eq!(info.type_code, 1);
+        assert_eq!(info.type_name(), "ARM");
+        assert!(info.type_ready);
     }
 
     #[test]
-    fn small_garbage_rejected() {
+    fn small_garbage_needs_manual_type() {
         let data = vec![0u8; 64];
-        let err = classify(64, &data).unwrap_err();
-        assert!(err.contains("无法识别"));
+        let info = classify(64, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::Unknown);
+        assert!(!info.type_ready);
+        assert_eq!(info.type_name(), "未选择");
+    }
+
+    #[test]
+    fn esp_app_any_size_is_iot() {
+        let mut data = vec![0u8; 256];
+        data[0] = ESP_IMAGE_MAGIC;
+        data[1] = 3;
+        data[32..36].copy_from_slice(&ESP_APP_DESC_MAGIC.to_le_bytes());
+        let info = classify(100 * 1024, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::IotRaw);
+        assert_eq!(info.type_code, 0);
+        assert_eq!(info.type_name(), "IOT");
+        assert!(info.type_ready);
+    }
+
+    #[test]
+    fn app_desc_without_image_magic_is_not_esp() {
+        let mut data = vec![0u8; 256];
+        data[32..36].copy_from_slice(&ESP_APP_DESC_MAGIC.to_le_bytes());
+        let info = classify(256, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::Unknown);
+    }
+
+    #[test]
+    fn le5010_vector_is_single_stage_iot_type() {
+        let mut data = vec![0u8; 64];
+        data[0..4].copy_from_slice(&0x0000_B000u32.to_le_bytes());
+        data[4..8].copy_from_slice(&0x1803_5101u32.to_le_bytes());
+        let info = classify(100 * 1024, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::Le5010);
+        assert_eq!(info.type_code, 0);
+        assert_eq!(info.type_name(), "LE5010");
+        assert!(info.type_ready);
+    }
+
+    #[test]
+    fn le5010_marker_reads_version() {
+        let mut data = vec![0u8; 512];
+        let off = 0x40;
+        data[off..off + LE5010_MARKER.len()].copy_from_slice(LE5010_MARKER);
+        data[off + 20..off + 24].copy_from_slice(&904602u32.to_le_bytes());
+        let info = classify(100 * 1024, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::Le5010);
+        assert_eq!(info.version, 904602);
+        assert_eq!(info.type_code, 0);
+    }
+
+    #[test]
+    fn stm32_style_vector_is_not_le5010() {
+        let mut data = vec![0u8; 64];
+        data[0..4].copy_from_slice(&0x2002_0000u32.to_le_bytes());
+        data[4..8].copy_from_slice(&0x0800_0101u32.to_le_bytes());
+        let info = classify(64, &data).unwrap();
+        assert_eq!(info.layout, HeaderLayout::Unknown);
     }
 
     #[test]
@@ -525,12 +702,14 @@ mod tests {
     #[test]
     fn iot_reads_esp_app_desc_version_at_offset_32() {
         let mut data = vec![0u8; 256];
+        data[0] = ESP_IMAGE_MAGIC;
+        data[1] = 3;
         data[32..36].copy_from_slice(&ESP_APP_DESC_MAGIC.to_le_bytes());
         let ver = b"ap200-v100600106-ap300-8026-tes";
         data[48..48 + ver.len()].copy_from_slice(ver);
         let proj = b"ap200-iot";
         data[80..80 + proj.len()].copy_from_slice(proj);
-        let info = classify(IOT_MIN_BYTES + 1, &data).unwrap();
+        let info = classify(100 * 1024, &data).unwrap();
         assert_eq!(info.esp_version, "ap200-v100600106-ap300-8026-tes");
         assert_eq!(info.version_text(), "None");
         assert_eq!(info.dev_model, "ap200-iot");
