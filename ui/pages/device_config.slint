@@ -33,7 +33,6 @@ export component DeviceConfigPage inherits VerticalLayout {
     in property <int> editing-config-index: -1;
     in-out property <string> config-form-name;
     in-out property <string> config-form-register;
-    in-out property <int> config-form-widget-index;
     in-out property <int> config-form-value-type-index;
     in-out property <string> config-form-register-count;
 
@@ -257,26 +256,14 @@ export component DeviceConfigPage inherits VerticalLayout {
                 }
 
                 Text {
-                    text: "控件";
+                    text: "类型";
                     color: Theme.text-muted;
                     font-size: 11px;
                     min-width: 28px;
                 }
                 ComboBox {
                     width: 100px;
-                    model: ["文本", "数值"];
-                    current-index <=> root.config-form-widget-index;
-                }
-
-                Text {
-                    text: "解析";
-                    color: Theme.text-muted;
-                    font-size: 11px;
-                    min-width: 28px;
-                }
-                ComboBox {
-                    width: 100px;
-                    model: ["整数", "浮点", "字符串"];
+                    model: ["整数", "浮点数", "字符串"];
                     current-index <=> root.config-form-value-type-index;
                 }
 

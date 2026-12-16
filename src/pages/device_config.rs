@@ -143,7 +143,6 @@ fn clear_config_form(ui: &MainWindow) {
     ui.set_editing_config_index(-1);
     ui.set_config_form_name("".into());
     ui.set_config_form_register("".into());
-    ui.set_config_form_widget_index(1);
     ui.set_config_form_value_type_index(0);
     ui.set_config_form_register_count("1".into());
 }
@@ -502,7 +501,6 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
     ui.set_active_config_group(ctx.initial_device_config_group);
     sync_active_to_ui(ui, ctx);
     ui.set_show_add_config_form(false);
-    ui.set_config_form_widget_index(1);
     ui.set_config_form_value_type_index(0);
     ui.set_config_form_register_count("1".into());
     ui.set_renaming_config_group_index(-1);
@@ -657,7 +655,6 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         ui.set_show_add_config_form(true);
         ui.set_config_form_name("".into());
         ui.set_config_form_register("".into());
-        ui.set_config_form_widget_index(1);
         ui.set_config_form_value_type_index(0);
         ui.set_config_form_register_count("1".into());
     });
@@ -688,12 +685,13 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             .unwrap_or(1)
             .max(1);
         let (result, result_display, result_hex, result_font_size) = empty_read();
+        let value_type = value_type_from_index(ui.get_config_form_value_type_index());
         let item = DeviceConfigItem {
             name: name.trim().into(),
             register: register.trim().into(),
-            value_type: value_type_from_index(ui.get_config_form_value_type_index()),
+            value_type,
             register_count: count,
-            widget_kind: kinds::config_widget_from_form(ui.get_config_form_widget_index()),
+            widget_kind: kinds::config_widget_for_value(value_type),
             result,
             result_display,
             result_hex,
@@ -764,7 +762,6 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         ui.set_editing_config_index(item_index);
         ui.set_config_form_name(item.name);
         ui.set_config_form_register(item.register);
-        ui.set_config_form_widget_index(kinds::config_widget_to_form(item.widget_kind));
         ui.set_config_form_value_type_index(value_type_to_index(item.value_type));
         ui.set_config_form_register_count(item.register_count.to_string().into());
         ui.set_show_add_config_form(true);

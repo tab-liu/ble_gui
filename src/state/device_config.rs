@@ -10,7 +10,7 @@ use crate::services::ble::modbus::{
 };
 use crate::services::device_config_store::{ConfigGroupSchema, ConfigItemSchema};
 use crate::ui::kinds;
-use crate::ui::{BuiltinConfigItem, ConfigWidget, DeviceConfigGroup, DeviceConfigItem};
+use crate::ui::{BuiltinConfigItem, DeviceConfigGroup, DeviceConfigItem};
 
 use super::wifi_provision::WifiProvisionUiState;
 
@@ -27,22 +27,19 @@ fn empty_read() -> (SharedString, SharedString, SharedString, i32) {
 
 fn schema_item_to_config_item(item: ConfigItemSchema) -> DeviceConfigItem {
     let (result, result_display, result_hex, result_font_size) = empty_read();
-    let widget_kind = kinds::config_widget_from_stored(item.widget_kind);
+    let value_type = parse_value_type(&item.value_type);
+    let widget_kind = kinds::config_widget_for_value(value_type);
     DeviceConfigItem {
         name: item.name.into(),
         register: item.register.into(),
-        value_type: parse_value_type(&item.value_type),
+        value_type,
         register_count: item.register_count.max(1),
         widget_kind,
         result,
         result_display,
         result_hex,
         result_font_size,
-        write_value: if widget_kind == ConfigWidget::Switch {
-            "0".into()
-        } else {
-            "".into()
-        },
+        write_value: "".into(),
         status: "等待读取".into(),
         awaiting: true,
         dirty: false,

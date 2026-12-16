@@ -211,7 +211,7 @@ export component DeviceConfigRow inherits Rectangle {
             if root.widget-kind == ConfigWidget.number: LineEdit {
                 width: 100px;
                 text: root.write-value;
-                placeholder-text: "写入数值";
+                placeholder-text: root.value-type == RegValueType.float ? "写入浮点数" : "写入整数";
                 edited => { root.write-value-edited(self.text); }
             }
         }

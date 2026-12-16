@@ -1,16 +1,8 @@
 //! 配置文件里的整数和界面枚举之间的转换。
 //!
-//! 页面、阶段、寄存器类型直接用 Slint 生成的枚举。这里只认旧文件里的控件编号。
+//! 页面、阶段、寄存器类型直接用 Slint 生成的枚举。自定义配置项的输入框由解析类型决定。
 
-use crate::ui::ConfigWidget;
-
-pub fn config_widget_from_stored(kind: i32) -> ConfigWidget {
-    match kind {
-        0 => ConfigWidget::Switch,
-        2 => ConfigWidget::Number,
-        _ => ConfigWidget::Text,
-    }
-}
+use crate::ui::{ConfigWidget, RegValueType};
 
 pub fn config_widget_to_stored(kind: ConfigWidget) -> i32 {
     match kind {
@@ -20,16 +12,10 @@ pub fn config_widget_to_stored(kind: ConfigWidget) -> i32 {
     }
 }
 
-pub fn config_widget_from_form(index: i32) -> ConfigWidget {
-    match index {
-        1 => ConfigWidget::Number,
-        _ => ConfigWidget::Text,
-    }
-}
-
-pub fn config_widget_to_form(kind: ConfigWidget) -> i32 {
+/// 自定义配置项的输入框由解析类型决定：字符串用文本框，整数和浮点用数值框。
+pub fn config_widget_for_value(kind: RegValueType) -> ConfigWidget {
     match kind {
-        ConfigWidget::Number => 1,
-        _ => 0,
+        RegValueType::Text => ConfigWidget::Text,
+        RegValueType::Integer | RegValueType::Float => ConfigWidget::Number,
     }
 }
