@@ -30,6 +30,31 @@ impl BleScanEntry {
     }
 }
 
+/// 一台正在给磁吸屏广播的主机。明文是解开后的 16 字节，没有收到的那一帧是 `None`。
+#[derive(Clone, Debug)]
+pub struct ScreenHost {
+    pub address: String,
+    pub name: String,
+    pub rssi: i32,
+    pub host_connected: bool,
+    pub realtime: Option<[u8; 16]>,
+    pub settings: Option<[u8; 16]>,
+    pub bind: Option<[u8; 16]>,
+    seen: Instant,
+    rssi_pushed: Instant,
+}
+
+#[derive(Clone, Debug)]
+pub struct ScreenHostView {
+    pub address: String,
+    pub name: String,
+    pub rssi: i32,
+    pub host_connected: bool,
+    pub realtime: Option<[u8; 16]>,
+    pub settings: Option<[u8; 16]>,
+    pub bind: Option<[u8; 16]>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkPhase {
     Idle,
@@ -61,6 +86,10 @@ pub struct BleInner {
     pub device_address: String,
     pub rssi: i32,
     pub scan_devices: Vec<BleScanEntry>,
+    /// 听到 `0x80` / `0x81` 的主机，按广播地址区分。
+    screen_hosts: Vec<ScreenHost>,
+    /// 同一地址其它广播（可连接包、扫描响应）里见过的主机名。
+    adv_names: HashMap<String, String>,
     /// 本次扫描里最近一次真正收到广播的时刻。适配器缓存里的旧设备没有这项。
     scan_seen_at: HashMap<String, Instant>,
     pub scan_list_generation: u64,
@@ -76,6 +105,8 @@ impl Default for BleInner {
             device_address: String::new(),
             rssi: 0,
             scan_devices: Vec::new(),
+            screen_hosts: Vec::new(),
+            adv_names: HashMap::new(),
             scan_seen_at: HashMap::new(),
             scan_list_generation: 0,
             status_detail: String::new(),
@@ -88,6 +119,152 @@ impl BleInner {
     pub fn clear_scan_results(&mut self) {
         self.scan_devices.clear();
         self.scan_seen_at.clear();
+        self.screen_hosts.clear();
+    }
+
+    /// 记下可连接广播或扫描响应里的主机名。屏幕数据那条广播本身不带名字。
+    pub fn remember_adv_name(&mut self, address: &str, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty()
+            || is_placeholder_scan_name(name)
+            || crate::services::ble_favorites::addresses_equal(name, address)
+        {
+            return false;
+        }
+        let key = crate::services::ble_favorites::normalize_address(address);
+        if self.adv_names.get(&key).map(String::as_str) != Some(name) {
+            self.adv_names.insert(key, name.to_string());
+        }
+        let Some(host) = self
+            .screen_hosts
+            .iter_mut()
+            .find(|host| crate::services::ble_favorites::addresses_equal(&host.address, address))
+        else {
+            return false;
+        };
+        if host.name == name {
+            return false;
+        }
+        host.name = name.to_string();
+        true
+    }
+
+    fn cached_adv_name(&self, address: &str) -> String {
+        let key = crate::services::ble_favorites::normalize_address(address);
+        if let Some(name) = self.adv_names.get(&key) {
+            return name.clone();
+        }
+        self.scan_devices
+            .iter()
+            .find(|device| {
+                crate::services::ble_favorites::addresses_equal(&device.address, address)
+                    && !is_placeholder_scan_name(&device.name)
+                    && !crate::services::ble_favorites::addresses_equal(&device.name, address)
+            })
+            .map(|device| device.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// 记下这台主机刚发出的一帧屏幕数据。只在真正收到广播时调用。
+    pub fn note_screen_adv(
+        &mut self,
+        address: &str,
+        name: &str,
+        rssi: i32,
+        host_connected: bool,
+        record: u8,
+        plain: [u8; 16],
+    ) -> bool {
+        let provided = name.trim();
+        let fallback = if provided.is_empty() {
+            self.cached_adv_name(address)
+        } else {
+            String::new()
+        };
+        let resolved = if provided.is_empty() {
+            fallback.as_str()
+        } else {
+            provided
+        };
+        if !resolved.is_empty()
+            && !is_placeholder_scan_name(resolved)
+            && !crate::services::ble_favorites::addresses_equal(resolved, address)
+        {
+            let key = crate::services::ble_favorites::normalize_address(address);
+            if self.adv_names.get(&key).map(String::as_str) != Some(resolved) {
+                self.adv_names.insert(key, resolved.to_string());
+            }
+        }
+        let resolved = resolved.to_string();
+        let idx = self.screen_hosts.iter().position(|host| {
+            crate::services::ble_favorites::addresses_equal(&host.address, address)
+        });
+        let host = if let Some(idx) = idx {
+            &mut self.screen_hosts[idx]
+        } else {
+            self.screen_hosts.push(ScreenHost {
+                address: address.to_string(),
+                name: resolved.clone(),
+                rssi,
+                host_connected,
+                realtime: None,
+                settings: None,
+                bind: None,
+                seen: Instant::now(),
+                rssi_pushed: Instant::now(),
+            });
+            self.screen_hosts.last_mut().expect("just pushed")
+        };
+        let mut changed = host.host_connected != host_connected;
+        if host.rssi != rssi {
+            let due = host.rssi_pushed.elapsed() >= Duration::from_millis(800);
+            host.rssi = rssi;
+            if due {
+                host.rssi_pushed = Instant::now();
+                changed = true;
+            }
+        }
+        host.host_connected = host_connected;
+        host.seen = Instant::now();
+        if !resolved.is_empty() && host.name != resolved {
+            host.name = resolved;
+            changed = true;
+        }
+        let slot = match record {
+            0x81 => &mut host.settings,
+            0x85 => &mut host.bind,
+            _ => &mut host.realtime,
+        };
+        if slot.as_ref() != Some(&plain) {
+            *slot = Some(plain);
+            changed = true;
+        }
+        if idx.is_none() {
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn prune_stale_screen_hosts(&mut self, max_age: Duration) -> bool {
+        let before = self.screen_hosts.len();
+        self.screen_hosts
+            .retain(|host| host.seen.elapsed() <= max_age);
+        self.screen_hosts.len() != before
+    }
+
+    pub fn screen_host_views(&self) -> Vec<ScreenHostView> {
+        self.screen_hosts
+            .iter()
+            .map(|host| ScreenHostView {
+                address: host.address.clone(),
+                name: host.name.clone(),
+                rssi: host.rssi,
+                host_connected: host.host_connected,
+                realtime: host.realtime,
+                settings: host.settings,
+                bind: host.bind,
+            })
+            .collect()
     }
 
     /// `live` 为真才表示这次扫描刚收到广播。缓存里的旧外设传 `false`：
@@ -257,6 +434,18 @@ mod tests {
         assert_eq!(inner.scan_devices.len(), 1);
         assert_eq!(inner.scan_devices[0].name, "B");
         assert_eq!(inner.scan_devices[0].rssi, -55);
+    }
+
+    #[test]
+    fn screen_host_uses_name_from_the_other_advertisement() {
+        let mut inner = BleInner::default();
+        assert!(!inner.remember_adv_name("AA:BB:CC:DD:EE:FF", "DispHost"));
+        inner.note_screen_adv("aa:bb:cc:dd:ee:ff", "", -25, true, 0x80, [0; 16]);
+        let hosts = inner.screen_host_views();
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].name, "DispHost");
+        assert!(inner.remember_adv_name("AA-BB-CC-DD-EE-FF", "DispHost2"));
+        assert_eq!(inner.screen_host_views()[0].name, "DispHost2");
     }
 
     #[test]

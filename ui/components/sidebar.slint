@@ -9,13 +9,13 @@ export component Sidebar inherits Rectangle {
     callback navigate(AppPage);
     callback toggle-theme();
 
-    width: 160px;
+    width: 128px;
     background: Theme.bg-sidebar;
     border-width: 1px;
     border-color: Theme.border-subtle;
 
     VerticalBox {
-        padding: 16px;
+        padding: 12px;
         spacing: 6px;
 
         Text {
@@ -51,6 +51,11 @@ export component Sidebar inherits Rectangle {
             label: "DispHost";
             selected: root.current-page == AppPage.display;
             clicked => { root.navigate(AppPage.display); }
+        }
+        NavItem {
+            label: "Display";
+            selected: root.current-page == AppPage.screen;
+            clicked => { root.navigate(AppPage.screen); }
         }
         NavItem {
             label: "固件升级";

@@ -4,7 +4,7 @@
 //! DispHost 替换缓存；广播开着时下一帧就是新内容。
 
 mod frame;
-mod screen;
+pub(crate) mod screen;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,10 +14,10 @@ use tokio::sync::oneshot;
 use crate::services::ble::runtime::TokioRuntime;
 use crate::services::ble::{BleService, DisplayHostOp, DisplayHostReply};
 
-use frame::format_mac;
+pub use frame::format_mac;
 use screen::{unix_timestamp, Realtime, Settings};
 
-pub use frame::parse_payload_hex;
+pub use frame::{open_screen_mfg, parse_payload_hex, OpenedScreen};
 
 /// 模拟主机的广播名。连上后打开 Display 页。
 pub fn is_display_device(name: &str) -> bool {
@@ -27,9 +27,10 @@ pub fn is_display_device(name: &str) -> bool {
 
 const CTRL_START: u8 = 0x01;
 const CTRL_STOP: u8 = 0x02;
-const CTRL_FAST_PAIR: u8 = 0x85;
 const RECORD_REALTIME: u8 = 0x80;
 const RECORD_SETTINGS: u8 = 0x81;
+const FAST_CMD_BIND: u8 = 1;
+const FAST_CMD_UNBIND: u8 = 2;
 
 pub type DisplayRefreshHook = Arc<dyn Fn(DisplaySnapshot) + Send + Sync>;
 
@@ -160,7 +161,13 @@ impl DisplayService {
     pub fn quick_pair(&self, ble: &BleService) {
         self.shared.adv_on.store(true, Ordering::Release);
         push(&self.shared);
-        self.write_control(ble, CTRL_FAST_PAIR);
+        self.write_fast(ble, FAST_CMD_BIND);
+    }
+
+    pub fn quick_unbind(&self, ble: &BleService) {
+        self.shared.adv_on.store(true, Ordering::Release);
+        push(&self.shared);
+        self.write_fast(ble, FAST_CMD_UNBIND);
     }
 
     fn read_mac(&self, ble: &BleService) {
@@ -193,8 +200,16 @@ impl DisplayService {
     }
 
     fn write_control(&self, ble: &BleService, op: u8) {
+        self.write_host(ble, DisplayHostOp::Control(op));
+    }
+
+    fn write_fast(&self, ble: &BleService, cmd: u8) {
+        self.write_host(ble, DisplayHostOp::FastMatch(cmd));
+    }
+
+    fn write_host(&self, ble: &BleService, op: DisplayHostOp) {
         let (tx, rx) = oneshot::channel();
-        ble.display_host(DisplayHostOp::Control(op), tx);
+        ble.display_host(op, tx);
         let shared = self.shared.clone();
         self.runtime.spawn(async move {
             if let Ok(Err(err)) = rx.await {

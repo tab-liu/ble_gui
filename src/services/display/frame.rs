@@ -7,13 +7,9 @@
 use aes::Aes128;
 use cipher::{BlockCipherEncrypt, KeyInit};
 
-#[allow(dead_code)]
 pub const COMPANY_ID: u16 = 0x0F06;
-#[allow(dead_code)]
 pub const RECORD_REALTIME: u8 = 0x80;
-#[allow(dead_code)]
 pub const RECORD_SETTINGS: u8 = 0x81;
-#[allow(dead_code)]
 pub const RECORD_BIND: u8 = 0x85;
 #[allow(dead_code)]
 pub const BIND_CMD: u8 = 1;
@@ -123,6 +119,52 @@ pub fn connected_pair_registers(mac_le: &[u8; 6]) -> Vec<u16> {
     regs
 }
 
+/// 从一次厂商广播里解开一帧 `0x80` 或 `0x81`。
+///
+/// `company` 是协议栈拆出来的公司号。有的平台把 `06 0F` 留在 `data` 开头，两种都认。
+/// 前缀基值必须是 `0x02F0`，类型是实时、设置或快速配对，密钥首字节必须是 `B`。
+pub struct OpenedScreen {
+    pub record: u8,
+    pub plain: [u8; 16],
+    pub host_connected: bool,
+}
+
+pub fn open_screen_mfg(company: u16, data: &[u8]) -> Option<OpenedScreen> {
+    let payload = strip_company(company, data)?;
+    if payload.len() < 24 {
+        return None;
+    }
+    let payload = &payload[..24];
+    let prefix = u16::from_le_bytes([payload[0], payload[1]]);
+    if (prefix & !0x8000) != PREFIX_DISCONNECTED {
+        return None;
+    }
+    let record = payload[4];
+    if record != RECORD_REALTIME && record != RECORD_SETTINGS && record != RECORD_BIND {
+        return None;
+    }
+    if payload[7] != ADV_KEY[0] {
+        return None;
+    }
+    let nonce = [payload[5], payload[6]];
+    let cipher: [u8; 16] = payload[8..24].try_into().ok()?;
+    Some(OpenedScreen {
+        record,
+        plain: aes_ctr(&ADV_KEY, nonce, &cipher),
+        host_connected: (prefix & 0x8000) != 0,
+    })
+}
+
+fn strip_company(company: u16, data: &[u8]) -> Option<&[u8]> {
+    if data.len() >= 2 && u16::from_le_bytes([data[0], data[1]]) == COMPANY_ID {
+        return Some(&data[2..]);
+    }
+    if company == COMPANY_ID {
+        return Some(data);
+    }
+    None
+}
+
 fn aes_ctr(key: &[u8; 16], nonce: [u8; 2], plain: &[u8; 16]) -> [u8; 16] {
     let key = cipher::Key::<Aes128>::from(*key);
     let cipher = Aes128::new(&key);
@@ -171,6 +213,14 @@ mod tests {
         assert_eq!(packed[7], b'B');
         let recovered = aes_ctr(&ADV_KEY, nonce, packed[8..].try_into().unwrap());
         assert_eq!(recovered, plain);
+        let opened = open_screen_mfg(COMPANY_ID, &packed).unwrap();
+        assert_eq!(opened.record, RECORD_REALTIME);
+        assert_eq!(opened.plain, plain);
+        assert!(!opened.host_connected);
+        let mut with_company = [0u8; 26];
+        with_company[0..2].copy_from_slice(&COMPANY_ID.to_le_bytes());
+        with_company[2..].copy_from_slice(&packed);
+        assert_eq!(open_screen_mfg(0, &with_company).unwrap().plain, plain);
     }
 
     #[test]

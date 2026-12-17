@@ -61,6 +61,17 @@ impl Realtime {
         }
     }
 
+    pub fn unpack(plain: &[u8; 16]) -> Self {
+        Self {
+            soc: plain[0],
+            charge_minutes: u16::from_le_bytes([plain[1], plain[2]]),
+            energy_line: u16::from_le_bytes([plain[3], plain[4]]),
+            input_power: u16::from_le_bytes([plain[5], plain[6]]),
+            output_power: u16::from_le_bytes([plain[7], plain[8]]),
+            status: plain[9],
+        }
+    }
+
     pub fn pack(self) -> [u8; 16] {
         let mut out = [0u8; 16];
         out[0] = self.soc;
@@ -74,6 +85,18 @@ impl Realtime {
 }
 
 impl Settings {
+    pub fn unpack(plain: &[u8; 16]) -> Self {
+        Self {
+            timestamp: u32::from_le_bytes([plain[0], plain[1], plain[2], plain[3]]),
+            work_mode: plain[4],
+            money: u32::from_le_bytes([plain[5], plain[6], plain[7], plain[8]]),
+            outage_count: plain[9],
+            display_config: plain[10],
+            work_config: u16::from_le_bytes([plain[11], plain[12]]),
+            icons: plain[13],
+        }
+    }
+
     pub fn pack(self) -> [u8; 16] {
         let mut out = [0u8; 16];
         out[0..4].copy_from_slice(&self.timestamp.to_le_bytes());
@@ -132,6 +155,14 @@ mod tests {
         assert_eq!(&packed[7..9], &50u16.to_le_bytes());
         assert_eq!(packed[9], 21);
         assert_eq!(&packed[10..], &[0; 6]);
+        assert_eq!(Realtime::unpack(&packed), Realtime {
+            soc: 80,
+            charge_minutes: 15,
+            energy_line: 0x0300,
+            input_power: 100,
+            output_power: 50,
+            status: 21,
+        });
     }
 
     #[test]

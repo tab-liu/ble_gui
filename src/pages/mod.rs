@@ -9,6 +9,7 @@ pub mod dashboard;
 pub mod device_config;
 pub mod display;
 pub mod external;
+pub mod screen;
 pub mod firmware_upgrade;
 pub mod modbus_query;
 pub mod wifi_provision;
@@ -36,6 +37,7 @@ pub fn set_app_page(ui: &MainWindow, ctx: &AppContext, page: AppPage) {
         AppPage::External => bindings::refresh_external_devices(ui, &ctx.modbus),
         AppPage::Firmware => bindings::refresh_firmware_from_session(ui, ctx),
         AppPage::Display => display::refresh(ui, &ctx.display),
+        AppPage::Screen => screen::ensure_listening(ui, ctx),
     }
 }
 
@@ -48,4 +50,5 @@ pub fn wire_all(ui: &MainWindow, ctx: &AppContext) {
     external::wire(ui, ctx);
     firmware_upgrade::wire(ui, ctx);
     display::wire(ui, ctx);
+    screen::wire(ui, ctx);
 }

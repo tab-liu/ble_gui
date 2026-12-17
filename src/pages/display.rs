@@ -122,6 +122,14 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         refresh(&ui, &ctx_quick.display);
     });
 
+    let ui_unbind = ui.as_weak();
+    let ctx_unbind = ctx.clone();
+    ui.on_display_quick_unbind(move || {
+        let ui = ui_unbind.unwrap();
+        ctx_unbind.display.quick_unbind(&ctx_unbind.ble);
+        refresh(&ui, &ctx_unbind.display);
+    });
+
     let ui_adv = ui.as_weak();
     let ctx_adv = ctx.clone();
     ui.on_display_adv_toggled(move |on| {

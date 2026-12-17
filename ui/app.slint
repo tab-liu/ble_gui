@@ -16,6 +16,7 @@ import {
     AppPage,
     DialogKind,
     WifiPickerKind,
+    ScreenHostRow,
 } from "types.slint";
 
 import { Theme } from "theme.slint";
@@ -29,6 +30,7 @@ import { DeviceConfigPage } from "pages/device_config.slint";
 import { ExternalPage } from "pages/external.slint";
 import { FirmwarePage } from "pages/firmware.slint";
 import { DisplayPage } from "pages/display.slint";
+import { ScreenPage } from "pages/screen.slint";
 import { ModbusDndApi } from "components/modbus_dnd.slint";
 
 export {
@@ -46,6 +48,7 @@ export {
     Theme,
     Palette,
     ModbusDndApi,
+    ScreenHostRow,
 }
 
 // dialog-kind: 见 DialogKind
@@ -195,6 +198,36 @@ export component MainWindow inherits Window {
     in-out property <int> display-minute: 0;
     in-out property <int> display-second: 0;
 
+    in property <[ScreenHostRow]> screen-hosts;
+    in property <string> screen-empty: "";
+    in-out property <string> screen-query: "";
+    in property <string> screen-selected: "";
+    in property <bool> screen-has-realtime: false;
+    in property <bool> screen-has-settings: false;
+    in property <bool> screen-has-bind: false;
+    in property <string> screen-bind-cmd: "";
+    in property <string> screen-bind-mac: "";
+    in property <string> screen-soc: "";
+    in property <string> screen-minutes: "";
+    in property <string> screen-input-power: "";
+    in property <string> screen-output-power: "";
+    in property <string> screen-charge-text: "";
+    in property <bool> screen-charging: false;
+    in property <bool> screen-grid-online: false;
+    in property <bool> screen-storm: false;
+    in property <bool> screen-alarm: false;
+    in property <string> screen-clock: "";
+    in property <string> screen-money: "";
+    in property <string> screen-outage: "";
+    in property <string> screen-sleep-text: "";
+    in property <string> screen-temp-text: "";
+    in property <int> screen-fast: 0;
+    in property <int> screen-quiet: 0;
+    in property <int> screen-eco: 0;
+    in property <int> screen-backup: 0;
+    in property <bool> screen-high-power: false;
+    in property <bool> screen-memory: false;
+
     callback navigate(AppPage);
     callback ble-action-clicked();
     callback select-scan-device(string);
@@ -255,10 +288,13 @@ export component MainWindow inherits Window {
     callback wifi-select-saved(int);
     callback wifi-remove-saved(int);
     callback display-quick-pair();
+    callback display-quick-unbind();
     callback display-adv-toggled(bool);
     callback display-use-now();
     callback display-realtime-edited(int, int, int, int, int, int);
     callback display-settings-edited(int, int, int, int, int, int, int, int, int, int, int, int);
+    callback screen-select(string);
+    callback screen-query-edited();
 
     title: "BLE Modbus 工具 " + root.app-version;
     // 由 Rust 写入编译期从 app.ico 解出的像素；勿用 @image-url 嵌独立 PNG。
@@ -562,6 +598,7 @@ export component MainWindow inherits Window {
                             minute <=> root.display-minute;
                             second <=> root.display-second;
                             quick-pair => { root.display-quick-pair(); }
+                            quick-unbind => { root.display-quick-unbind(); }
                             adv-toggled(on) => { root.display-adv-toggled(on); }
                             use-now => { root.display-use-now(); }
                             realtime-edited(soc, minutes, energy, input, output, status) => {
@@ -570,6 +607,40 @@ export component MainWindow inherits Window {
                             settings-edited(year, month, day, hour, minute, second, work, money, outage, displaycfg, workcfg, icons) => {
                                 root.display-settings-edited(year, month, day, hour, minute, second, work, money, outage, displaycfg, workcfg, icons);
                             }
+                        }
+
+                        if root.current-page == AppPage.screen: ScreenPage {
+                            hosts: root.screen-hosts;
+                            empty-text: root.screen-empty;
+                            query <=> root.screen-query;
+                            selected: root.screen-selected;
+                            has-realtime: root.screen-has-realtime;
+                            has-settings: root.screen-has-settings;
+                            has-bind: root.screen-has-bind;
+                            bind-cmd: root.screen-bind-cmd;
+                            bind-mac: root.screen-bind-mac;
+                            soc: root.screen-soc;
+                            minutes: root.screen-minutes;
+                            input-power: root.screen-input-power;
+                            output-power: root.screen-output-power;
+                            charge-text: root.screen-charge-text;
+                            charging: root.screen-charging;
+                            grid-online: root.screen-grid-online;
+                            storm: root.screen-storm;
+                            alarm: root.screen-alarm;
+                            clock: root.screen-clock;
+                            money: root.screen-money;
+                            outage: root.screen-outage;
+                            sleep-text: root.screen-sleep-text;
+                            temp-text: root.screen-temp-text;
+                            fast: root.screen-fast;
+                            quiet: root.screen-quiet;
+                            eco: root.screen-eco;
+                            backup: root.screen-backup;
+                            high-power: root.screen-high-power;
+                            output-memory: root.screen-memory;
+                            select(address) => { root.screen-select(address); }
+                            query-edited => { root.screen-query-edited(); }
                         }
                     }
                 }

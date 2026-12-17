@@ -24,6 +24,7 @@ static bool s_connected;
 static bool s_configured;
 static bool s_on_air;
 static TickType_t s_fast_until;
+static uint8_t s_plain85[FRAME_PLAIN_LEN];
 static uint8_t s_last_record = FRAME_RECORD_REALTIME;
 static uint8_t s_phase;
 
@@ -95,9 +96,7 @@ static void refresh_once(void)
     connected = s_connected;
     if (s_fast_until != 0 && now < s_fast_until) {
         record = FRAME_RECORD_BIND;
-        memset(plain, 0, sizeof(plain));
-        plain[0] = 1;
-        memcpy(&plain[1], s_addr, sizeof(s_addr));
+        memcpy(plain, s_plain85, sizeof(plain));
     } else {
         s_fast_until = 0;
         s_phase++;
@@ -228,13 +227,28 @@ void adv_display_set_enabled(bool enabled)
     notify_task();
 }
 
-void adv_display_fast_pair(void)
+static void arm_fast(const uint8_t plain[FRAME_PLAIN_LEN])
 {
     taskENTER_CRITICAL(&s_mux);
+    memcpy(s_plain85, plain, FRAME_PLAIN_LEN);
     s_fast_until = xTaskGetTickCount() + pdMS_TO_TICKS(3000);
     s_enabled = true;
     taskEXIT_CRITICAL(&s_mux);
     notify_task();
+}
+
+void adv_display_fast_cmd(uint8_t cmd)
+{
+    uint8_t plain[FRAME_PLAIN_LEN];
+
+    memset(plain, 0, sizeof(plain));
+    plain[0] = cmd;
+    if (cmd == 1) {
+        taskENTER_CRITICAL(&s_mux);
+        memcpy(&plain[1], s_addr, sizeof(s_addr));
+        taskEXIT_CRITICAL(&s_mux);
+    }
+    arm_fast(plain);
 }
 
 void adv_display_status(uint8_t out[2])

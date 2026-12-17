@@ -29,6 +29,8 @@ pub enum DisplayHostOp {
     ReadMac,
     WriteRecord { kind: u8, plain: [u8; 16] },
     Control(u8),
+    /// 控制特征两字节：`0x85` 加命令，1 绑定，2 解绑。
+    FastMatch(u8),
 }
 
 /// [`DisplayHostOp`] 的结果。
@@ -74,7 +76,7 @@ pub use crate::ui::AppPage;
 pub use poll_policy::{
     ensure_dashboard_poll_if_idle, PollForeground, QueryPollItemSpec,
 };
-pub use state::{BleScanEntry, BleSnapshot, ScanLinkHint};
+pub use state::{BleScanEntry, BleSnapshot, ScanLinkHint, ScreenHostView};
 
 /// Worker 线程回调：通过 `slint::invoke_from_event_loop` 在主线程刷新 UI。
 pub type UiRefreshHook = Arc<dyn Fn() + Send + Sync>;
@@ -354,6 +356,14 @@ impl BleService {
 
     pub fn is_scanning(&self) -> bool {
         self.inner.state.lock().expect("ble state lock").phase == LinkPhase::Scanning
+    }
+
+    pub fn screen_hosts(&self) -> Vec<ScreenHostView> {
+        self.inner
+            .state
+            .lock()
+            .expect("ble state lock")
+            .screen_host_views()
     }
 
     pub fn is_connecting(&self) -> bool {

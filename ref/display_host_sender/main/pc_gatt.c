@@ -117,20 +117,30 @@ static int access_cb(uint16_t conn_handle, uint16_t attr_handle,
         return 0;
     }
     if (ble_uuid_cmp(ctxt->chr->uuid, &s_ctrl_uuid.u) == 0) {
-        uint8_t op = 0;
-        int rc = read_flat(ctxt->om, &op, 1);
-        if (rc != 0) {
-            return rc;
+        uint8_t buf[2];
+        uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+        uint16_t got = 0;
+        if (len != 1 && len != 2) {
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
         }
-        if (op == HOST_CTRL_START) {
-            adv_display_set_enabled(true);
-        } else if (op == HOST_CTRL_STOP) {
-            adv_display_set_enabled(false);
-        } else if (op == HOST_CTRL_FAST_PAIR) {
-            adv_display_fast_pair();
-        } else {
+        if (ble_hs_mbuf_to_flat(ctxt->om, buf, len, &got) != 0 || got != len) {
             return BLE_ATT_ERR_UNLIKELY;
         }
+        if (len == 1) {
+            if (buf[0] == HOST_CTRL_START) {
+                adv_display_set_enabled(true);
+            } else if (buf[0] == HOST_CTRL_STOP) {
+                adv_display_set_enabled(false);
+            } else {
+                return BLE_ATT_ERR_UNLIKELY;
+            }
+            return 0;
+        }
+        if (buf[0] != HOST_CTRL_FAST_PAIR || (buf[1] != 1 && buf[1] != 2)) {
+            return BLE_ATT_ERR_UNLIKELY;
+        }
+        adv_display_fast_cmd(buf[1]);
+        ESP_LOGI(TAG, "收到 85 命令 %u", buf[1]);
         return 0;
     }
     return BLE_ATT_ERR_UNLIKELY;

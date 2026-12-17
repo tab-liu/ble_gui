@@ -665,5 +665,13 @@ async fn display_host_gatt(
                 .map_err(|err| format!("写入屏幕控制失败：{err}"))?;
             Ok(super::DisplayHostReply::Ack)
         }
+        super::DisplayHostOp::FastMatch(cmd) => {
+            let chr = find(4)?;
+            peripheral
+                .write(&chr, &[0x85, cmd], WriteType::WithResponse)
+                .await
+                .map_err(|err| format!("写入屏幕控制失败：{err}"))?;
+            Ok(super::DisplayHostReply::Ack)
+        }
     }
 }

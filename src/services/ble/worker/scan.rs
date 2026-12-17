@@ -126,10 +126,12 @@ async fn run_scan_loop(
                     false,
                     true,
                 ).await;
-                let pruned = state
-                    .lock()
-                    .expect("ble state lock")
-                    .prune_stale_scan_devices(SCAN_STALE_AFTER);
+                let pruned = {
+                    let mut inner = state.lock().expect("ble state lock");
+                    let devices = inner.prune_stale_scan_devices(SCAN_STALE_AFTER);
+                    let screens = inner.prune_stale_screen_hosts(SCAN_STALE_AFTER);
+                    devices || screens
+                };
                 if pruned {
                     update_scan_status_detail(&state);
                     notify_ui_force(&ui_refresh, true);
@@ -314,8 +316,22 @@ async fn ingest_peripheral(
         .to_string();
     let rssi = props.rssi.unwrap_or(-100);
 
+    let screen_changed = if live {
+        let named = {
+            let mut inner = state.lock().expect("ble state lock");
+            if require_scanning && inner.phase != LinkPhase::Scanning {
+                false
+            } else {
+                inner.remember_adv_name(&address, &name)
+            }
+        };
+        note_screen_frames(state, require_scanning, &address, &name, rssi as i32, &props) || named
+    } else {
+        false
+    };
+
     if !is_target {
-        return false;
+        return screen_changed;
     }
 
     let list_changed = {
@@ -340,7 +356,40 @@ async fn ingest_peripheral(
         });
     }
 
-    list_changed
+    list_changed || screen_changed
+}
+
+fn note_screen_frames(
+    state: &SharedBleState,
+    require_scanning: bool,
+    address: &str,
+    name: &str,
+    rssi: i32,
+    props: &btleplug::api::PeripheralProperties,
+) -> bool {
+    use crate::services::display::open_screen_mfg;
+
+    let mut changed = false;
+    for (company, data) in &props.manufacturer_data {
+        let Some(opened) = open_screen_mfg(*company, data) else {
+            continue;
+        };
+        let mut inner = state.lock().expect("ble state lock");
+        if require_scanning && inner.phase != LinkPhase::Scanning {
+            return false;
+        }
+        if inner.note_screen_adv(
+            address,
+            name,
+            rssi,
+            opened.host_connected,
+            opened.record,
+            opened.plain,
+        ) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// 轮询 peripheral.properties()，等待 Scan Response 中的 Complete Local Name 到达。

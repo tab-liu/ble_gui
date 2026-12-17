@@ -99,6 +99,7 @@ export component DisplayPage inherits VerticalBox {
     in-out property <int> second;
 
     callback quick-pair();
+    callback quick-unbind();
     callback adv-toggled(bool);
     callback use-now();
     callback realtime-edited(int, int, int, int, int, int);
@@ -199,11 +200,18 @@ export component DisplayPage inherits VerticalBox {
                         spacing: 8px;
 
                         ToolbarButton {
-                            text: "快速配对";
+                            text: "绑定";
                             primary: true;
                             enabled: root.device-connected;
-                            width: 96px;
+                            width: 72px;
                             clicked => { root.quick-pair(); }
+                        }
+
+                        ToolbarButton {
+                            text: "解绑";
+                            enabled: root.device-connected;
+                            width: 72px;
+                            clicked => { root.quick-unbind(); }
                         }
 
                         Rectangle { horizontal-stretch: 1; }

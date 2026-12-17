@@ -36,19 +36,25 @@ static const uint8_t s_scan_rsp[] = {
 };
 
 static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
+static bool s_link_up;
+static int s_link_connectable = -1;
 
 static int start_link_adv(void)
 {
     struct ble_gap_ext_adv_params params;
     struct os_mbuf *om;
+    int connectable = s_link_up ? 0 : 1;
     int rc;
 
-    if (ble_gap_ext_adv_active(ADV_INST_LINK)) {
+    if (ble_gap_ext_adv_active(ADV_INST_LINK) && s_link_connectable == connectable) {
         return 0;
+    }
+    if (ble_gap_ext_adv_active(ADV_INST_LINK)) {
+        return ble_gap_ext_adv_stop(ADV_INST_LINK);
     }
 
     memset(&params, 0, sizeof(params));
-    params.connectable = 1;
+    params.connectable = connectable;
     params.scannable = 1;
     params.legacy_pdu = 1;
     params.own_addr_type = s_own_addr_type;
@@ -87,6 +93,10 @@ static int start_link_adv(void)
         ESP_LOGE(TAG, "启动连接广播失败 rc=%d", rc);
         return rc;
     }
+    s_link_connectable = connectable;
+    if (s_link_up) {
+        ESP_LOGI(TAG, "已连接，继续广播主机名");
+    }
     return 0;
 }
 
@@ -97,9 +107,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             ESP_LOGI(TAG, "上位机已连接 handle=%d", event->connect.conn_handle);
+            s_link_up = true;
             adv_display_set_connected(true);
             pc_gatt_set_conn(event->connect.conn_handle);
             ff00_set_conn(event->connect.conn_handle);
+            start_link_adv();
         } else {
             ESP_LOGW(TAG, "连接失败 status=%d", event->connect.status);
             start_link_adv();
@@ -111,13 +123,14 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         pc_gatt_set_conn(BLE_HS_CONN_HANDLE_NONE);
         ff00_set_conn(BLE_HS_CONN_HANDLE_NONE);
         host_ota_on_disconnect();
+        s_link_up = false;
         start_link_adv();
         return 0;
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "ATT MTU=%u", event->mtu.value);
         return 0;
     case BLE_GAP_EVENT_ADV_COMPLETE:
-        if (event->adv_complete.instance == ADV_INST_LINK && event->adv_complete.reason != 0) {
+        if (event->adv_complete.instance == ADV_INST_LINK) {
             start_link_adv();
         }
         return 0;

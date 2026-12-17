@@ -56,7 +56,8 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         } else {
             ctx_ble.ble.start_scan();
             ui.set_selected_scan_address("".into());
-            if ctx_ble.ble.ui_page() != AppPage::Dashboard {
+            let page = ctx_ble.ble.ui_page();
+            if page != AppPage::Dashboard && page != AppPage::Screen {
                 set_app_page(&ui, &ctx_ble, AppPage::Dashboard);
             }
             refresh_ble(&ui, &ctx_ble.favorites, &ctx_ble.ble.snapshot(), None);

@@ -190,8 +190,9 @@ async fn connect_after_gatt(
     {
         let mut inner = state.lock().expect("ble state lock");
         inner.phase = LinkPhase::GattReady;
-        inner.device_name = device_name;
-        inner.device_address = device_address;
+        inner.device_name = device_name.clone();
+        inner.device_address = device_address.clone();
+        inner.remember_adv_name(&device_address, &device_name);
         inner.rssi = device_rssi;
         inner.status_detail = if display_host {
             "DispHost 已连接".into()

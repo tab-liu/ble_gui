@@ -175,6 +175,10 @@ fn on_worker_event(
         apply_poll_results_if_new(ui, ctx, query_gen_applied);
     }
 
+    if ui.get_current_page() == AppPage::Screen {
+        crate::pages::screen::refresh(ui, ctx);
+    }
+
     if edge || ctx.firmware.is_running() || ui.get_current_page() == AppPage::Firmware {
         refresh_firmware_from_session(ui, ctx);
     }
