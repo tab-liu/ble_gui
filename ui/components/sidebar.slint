@@ -48,6 +48,11 @@ export component Sidebar inherits Rectangle {
             clicked => { root.navigate(AppPage.external); }
         }
         NavItem {
+            label: "DispHost";
+            selected: root.current-page == AppPage.display;
+            clicked => { root.navigate(AppPage.display); }
+        }
+        NavItem {
             label: "固件升级";
             selected: root.current-page == AppPage.firmware;
             clicked => { root.navigate(AppPage.firmware); }

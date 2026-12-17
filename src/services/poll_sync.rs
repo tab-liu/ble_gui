@@ -17,7 +17,10 @@ use crate::ui::{MainWindow, RegValueType};
 
 /// 根据当前页面与激活列表，更新 worker 的 [`PollForeground`]。
 pub fn sync_poll_policy(ui: &MainWindow, ctx: &AppContext) {
-    let foreground = if !ctx.ble.is_connected() || ctx.firmware.is_running() {
+    let foreground = if !ctx.ble.is_connected()
+        || ctx.firmware.is_running()
+        || ctx.ble.modbus_disabled()
+    {
         PollForeground::None
     } else {
         match ctx.ble.ui_page() {
@@ -25,7 +28,7 @@ pub fn sync_poll_policy(ui: &MainWindow, ctx: &AppContext) {
             AppPage::Modbus => build_modbus_query_foreground(ui, ctx),
             AppPage::DeviceConfig => build_device_config_foreground(ui, ctx),
             AppPage::External => PollForeground::ExternalDevices,
-            AppPage::Firmware => PollForeground::None,
+            AppPage::Firmware | AppPage::Display => PollForeground::None,
         }
     };
     ctx.ble.set_poll_foreground(foreground);

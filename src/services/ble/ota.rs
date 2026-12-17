@@ -661,11 +661,11 @@ pub async fn run_ble_ota(
     ui: &super::UiRefreshSlot,
     job: OtaJob,
 ) {
-    let encrypted = protocol
-        .lock()
-        .expect("protocol lock")
-        .is_encryption_ready();
-    if !encrypted {
+    let link_ready = {
+        let session = protocol.lock().expect("protocol lock");
+        session.is_encryption_ready() || session.allows_plaintext_ota()
+    };
+    if !link_ready {
         fail(ota, ui, "加密通道尚未完成，不能启动升级");
         return;
     }

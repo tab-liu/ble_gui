@@ -14,6 +14,7 @@ use log::warn;
 use slint::{Model, ModelRc, VecModel};
 
 use crate::services::ble::BleService;
+use crate::services::display::DisplayService;
 use crate::services::ble_favorites::{self, FavoriteDevice};
 use crate::services::device_config_store;
 use crate::services::firmware::FirmwareService;
@@ -41,6 +42,7 @@ pub struct AppState {
 pub struct AppContext {
     pub state: Rc<RefCell<AppState>>,
     pub ble: BleService,
+    pub display: DisplayService,
     pub modbus: ModbusService,
     pub firmware: FirmwareService,
     pub theme: ThemeService,
@@ -89,6 +91,7 @@ impl AppContext {
                 device_config: DeviceConfigState::new(config_groups, config_builtin),
             })),
             ble: BleService::new(modbus_live, query_live, query_generation, ota.clone()),
+            display: DisplayService::new(),
             modbus,
             firmware: FirmwareService::new(ota),
             theme: ThemeService::new(),

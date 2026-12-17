@@ -48,7 +48,9 @@ use crate::services::ble::modbus::POLL_INTERVAL_MS;
 
 pub enum BleCommand {
     StartScan,
-    StopScan,
+    StopScan {
+        done: Option<tokio::sync::oneshot::Sender<()>>,
+    },
     Connect { address: String },
     Disconnect,
     WriteRegister { address: u16, value: u16 },
@@ -58,6 +60,18 @@ pub enum BleCommand {
         values: Vec<u16>,
         bit: Option<u8>,
         field: Option<crate::services::ble::modbus::RegisterFieldPatch>,
+    },
+    DisplayBind {
+        slave_id: u8,
+        target_address: u16,
+        target_regs: Vec<u16>,
+        mode_address: u16,
+        mode_value: u16,
+        done: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    DisplayHost {
+        op: super::DisplayHostOp,
+        done: tokio::sync::oneshot::Sender<Result<super::DisplayHostReply, String>>,
     },
     StartOta { job: OtaJob },
     StartHttpOta { job: HttpOtaJob },
@@ -71,6 +85,18 @@ enum SessionCommand {
         values: Vec<u16>,
         bit: Option<u8>,
         field: Option<crate::services::ble::modbus::RegisterFieldPatch>,
+    },
+    DisplayBind {
+        slave_id: u8,
+        target_address: u16,
+        target_regs: Vec<u16>,
+        mode_address: u16,
+        mode_value: u16,
+        done: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
+    DisplayHost {
+        op: super::DisplayHostOp,
+        done: tokio::sync::oneshot::Sender<Result<super::DisplayHostReply, String>>,
     },
     StartOta { job: OtaJob },
     StartHttpOta { job: HttpOtaJob },
@@ -275,7 +301,7 @@ pub async fn worker_main(
                 )
                 .await;
             }
-            BleCommand::StopScan => {
+            BleCommand::StopScan { done } => {
                 // 立刻切换状态，避免 UI 在 worker 清理完成前仍显示「扫描中」。
                 set_phase(&state, LinkPhase::Idle, "正在停止扫描……");
                 notify_ui_force(&ui_refresh, true);
@@ -302,6 +328,9 @@ pub async fn worker_main(
                     format!("扫描已停止（共 {count} 个设备）"),
                 );
                 notify_ui_force(&ui_refresh, true);
+                if let Some(done) = done {
+                    let _ = done.send(());
+                }
             }
             BleCommand::Connect { address } => {
                 super::link_log::link_begin(&format!("收到连接 {address}"));
@@ -559,6 +588,7 @@ pub async fn worker_main(
                 }
                 if let Ok(mut p) = poll_policy.lock() {
                     p.ota_busy = false;
+                    p.modbus_disabled = false;
                 }
                 stop_polling(&poll_policy);
                 clear_live_on_disconnect(&modbus_live);
@@ -612,6 +642,52 @@ pub async fn worker_main(
                         bit,
                         field,
                     });
+                }
+            }
+            BleCommand::DisplayBind {
+                slave_id,
+                target_address,
+                target_regs,
+                mode_address,
+                mode_value,
+                done,
+            } => {
+                if poll_policy.lock().map(|p| p.ota_busy).unwrap_or(false) {
+                    let _ = done.send(Err("固件升级进行中".into()));
+                    continue;
+                }
+                if let Some(active) = &session {
+                    if let Err(tokio::sync::mpsc::error::SendError(SessionCommand::DisplayBind {
+                        done,
+                        ..
+                    })) = active.cmd_tx.send(SessionCommand::DisplayBind {
+                        slave_id,
+                        target_address,
+                        target_regs,
+                        mode_address,
+                        mode_value,
+                        done,
+                    }) {
+                        let _ = done.send(Err("连接会话已结束".into()));
+                    }
+                } else {
+                    let _ = done.send(Err("未连接设备".into()));
+                }
+            }
+            BleCommand::DisplayHost { op, done } => {
+                if poll_policy.lock().map(|p| p.ota_busy).unwrap_or(false) {
+                    let _ = done.send(Err("固件升级进行中".into()));
+                    continue;
+                }
+                if let Some(active) = &session {
+                    if let Err(tokio::sync::mpsc::error::SendError(SessionCommand::DisplayHost {
+                        done, ..
+                    })) = active.cmd_tx.send(SessionCommand::DisplayHost { op, done })
+                    {
+                        let _ = done.send(Err("连接会话已结束".into()));
+                    }
+                } else {
+                    let _ = done.send(Err("未连接设备".into()));
                 }
             }
             BleCommand::StartOta { job } => {

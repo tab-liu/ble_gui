@@ -376,7 +376,7 @@ pub fn refresh_all(ui: &MainWindow, ctx: &AppContext) {
         sync_poll_policy(ui, ctx);
     }
     let page = ctx.ble.ui_page();
-    let read_mode = if connected {
+    let read_mode = if connected && !ctx.ble.modbus_disabled() {
         Some(ctx.modbus.read_mode())
     } else {
         None

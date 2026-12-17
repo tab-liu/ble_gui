@@ -58,6 +58,8 @@ pub struct PollPolicy {
     pub ui_page: AppPage,
     /// OTA 传输中禁止普通 Modbus 轮询。
     pub ota_busy: bool,
+    /// DispHost 没有 Modbus，连接期间不做探测和查询。
+    pub modbus_disabled: bool,
     /// 换页 / OTA 结束时唤醒轮询任务，避免先空等一个周期。
     pub wake: Arc<Notify>,
 }
@@ -68,6 +70,7 @@ impl Default for PollPolicy {
             foreground: PollForeground::None,
             ui_page: AppPage::Dashboard,
             ota_busy: false,
+            modbus_disabled: false,
             wake: Arc::new(Notify::new()),
         }
     }
@@ -91,7 +94,7 @@ pub fn notify_poll(policy: &SharedPollPolicy) {
 /// 连接就绪且策略仍为「无」时，若 UI 在主页则立即启用主页轮询（不依赖 UI 定时器）。
 pub fn ensure_dashboard_poll_if_idle(policy: &SharedPollPolicy) {
     let mut p = policy.lock().expect("poll policy lock");
-    if p.ota_busy {
+    if p.ota_busy || p.modbus_disabled {
         return;
     }
     if p.foreground != PollForeground::None {
@@ -109,7 +112,7 @@ pub fn ensure_dashboard_poll_if_idle(policy: &SharedPollPolicy) {
 /// 解析实际执行的轮询策略（`None` + 主页时回退为 Dashboard）。
 pub fn effective_foreground(policy: &SharedPollPolicy) -> PollForeground {
     let p = policy.lock().expect("poll policy lock");
-    if p.ota_busy {
+    if p.ota_busy || p.modbus_disabled {
         return PollForeground::None;
     }
     if p.foreground != PollForeground::None {

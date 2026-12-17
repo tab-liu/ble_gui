@@ -28,6 +28,7 @@ import { ModbusPage } from "pages/modbus.slint";
 import { DeviceConfigPage } from "pages/device_config.slint";
 import { ExternalPage } from "pages/external.slint";
 import { FirmwarePage } from "pages/firmware.slint";
+import { DisplayPage } from "pages/display.slint";
 import { ModbusDndApi } from "components/modbus_dnd.slint";
 
 export {
@@ -184,6 +185,16 @@ export component MainWindow inherits Window {
     in-out property <WifiPickerKind> wifi-picker-kind: WifiPickerKind.closed;
     in-out property <string> wifi-scan-message: "";
 
+    in property <string> display-local-mac: "";
+    in property <string> display-status: "";
+    in-out property <bool> display-adv-on: true;
+    in-out property <int> display-year: 2026;
+    in-out property <int> display-month: 1;
+    in-out property <int> display-day: 1;
+    in-out property <int> display-hour: 0;
+    in-out property <int> display-minute: 0;
+    in-out property <int> display-second: 0;
+
     callback navigate(AppPage);
     callback ble-action-clicked();
     callback select-scan-device(string);
@@ -243,6 +254,11 @@ export component MainWindow inherits Window {
     callback wifi-select-scan-ap(int);
     callback wifi-select-saved(int);
     callback wifi-remove-saved(int);
+    callback display-quick-pair();
+    callback display-adv-toggled(bool);
+    callback display-use-now();
+    callback display-realtime-edited(int, int, int, int, int, int);
+    callback display-settings-edited(int, int, int, int, int, int, int, int, int, int, int, int);
 
     title: "BLE Modbus 工具 " + root.app-version;
     // 由 Rust 写入编译期从 app.ico 解出的像素；勿用 @image-url 嵌独立 PNG。
@@ -530,6 +546,29 @@ export component MainWindow inherits Window {
                             external-devices: root.external-devices;
                             copy-text(text) => {
                                 root.copy-text(text);
+                            }
+                        }
+
+                        if root.current-page == AppPage.display: DisplayPage {
+                            device-connected: root.device-connected;
+                            device-name: root.ble-device-name;
+                            local-mac: root.display-local-mac;
+                            status-text: root.display-status;
+                            adv-on <=> root.display-adv-on;
+                            year <=> root.display-year;
+                            month <=> root.display-month;
+                            day <=> root.display-day;
+                            hour <=> root.display-hour;
+                            minute <=> root.display-minute;
+                            second <=> root.display-second;
+                            quick-pair => { root.display-quick-pair(); }
+                            adv-toggled(on) => { root.display-adv-toggled(on); }
+                            use-now => { root.display-use-now(); }
+                            realtime-edited(soc, minutes, energy, input, output, status) => {
+                                root.display-realtime-edited(soc, minutes, energy, input, output, status);
+                            }
+                            settings-edited(year, month, day, hour, minute, second, work, money, outage, displaycfg, workcfg, icons) => {
+                                root.display-settings-edited(year, month, day, hour, minute, second, work, money, outage, displaycfg, workcfg, icons);
                             }
                         }
                     }

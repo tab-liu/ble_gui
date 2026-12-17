@@ -138,19 +138,54 @@ async fn connect_after_gatt(
     }
 
     let props = peripheral.properties().await.ok().flatten();
-    let device_name = props
+    let prop_name = props
         .as_ref()
         .and_then(|p| p.local_name.clone())
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| address_text.to_string());
+        .filter(|n| !n.trim().is_empty());
+    let scanned_name = state.lock().expect("ble state lock").scan_devices.iter().find_map(|d| {
+        if crate::services::ble_favorites::addresses_equal(&d.address, address_text) {
+            let name = d.name.trim();
+            if name.is_empty() || name.starts_with("蓝牙设备") {
+                None
+            } else {
+                Some(d.name.clone())
+            }
+        } else {
+            None
+        }
+    });
+    let mut device_name = if scanned_name
+        .as_ref()
+        .is_some_and(|n| n.to_ascii_lowercase().contains("disphost"))
+    {
+        scanned_name.unwrap()
+    } else if let Some(name) = prop_name.filter(|n| n != address_text) {
+        name
+    } else {
+        scanned_name.unwrap_or_else(|| address_text.to_string())
+    };
+    let display_host = peripheral
+        .characteristics()
+        .iter()
+        .any(|c| c.uuid == super::uuids::display_host_uuid(3))
+        || crate::services::display::is_display_device(&device_name);
+    if display_host && !crate::services::display::is_display_device(&device_name) {
+        device_name = "DispHost".to_string();
+    }
     let device_address = props
         .as_ref()
         .map(|p| format_address(p.address))
         .unwrap_or_else(|| address_text.to_string());
     let device_rssi = props.as_ref().and_then(|p| p.rssi).map(|r| r as i32).unwrap_or(0);
-    super::link_log::link_mark(&format!(
-        "GATT 就绪 name={device_name} rssi={device_rssi}，等待 2A2A 鉴权"
-    ));
+    if display_host {
+        super::link_log::link_mark(&format!(
+            "GATT 就绪 name={device_name} rssi={device_rssi}，DispHost 不做 Modbus"
+        ));
+    } else {
+        super::link_log::link_mark(&format!(
+            "GATT 就绪 name={device_name} rssi={device_rssi}，等待 2A2A 鉴权"
+        ));
+    }
 
     {
         let mut inner = state.lock().expect("ble state lock");
@@ -158,18 +193,34 @@ async fn connect_after_gatt(
         inner.device_name = device_name;
         inner.device_address = device_address;
         inner.rssi = device_rssi;
-        inner.status_detail = "GATT 已连接，等待设备鉴权……".into();
+        inner.status_detail = if display_host {
+            "DispHost 已连接".into()
+        } else {
+            "GATT 已连接，等待设备鉴权……".into()
+        };
+    }
+    if let Ok(mut policy) = poll_policy.lock() {
+        policy.modbus_disabled = display_host;
+        if display_host {
+            policy.ui_page = crate::ui::AppPage::Display;
+            policy.foreground = PollForeground::None;
+        }
     }
     notify_ui_force(ui_refresh, true);
 
-    init_live_on_connect(modbus_live);
-    ensure_dashboard_poll_if_idle(poll_policy);
+    if !display_host {
+        init_live_on_connect(modbus_live);
+        ensure_dashboard_poll_if_idle(poll_policy);
+    }
 
     let (write_tx, mut write_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let (session_cmd_tx, mut session_cmd_rx) = mpsc::unbounded_channel::<SessionCommand>();
     let protocol = Arc::new(Mutex::new({
         let mut session = ProtocolSession::new();
         session.set_modbus_live(modbus_live.clone());
+        if display_host {
+            session.enter_plaintext_link();
+        }
         session
     }));
     let protocol_for_notify = protocol.clone();
@@ -206,6 +257,14 @@ async fn connect_after_gatt(
             .unwrap_or_else(|_| std::sync::Arc::new(tokio::sync::Notify::new()));
         let mut announced_ready = false;
         loop {
+            if poll_policy_task
+                .lock()
+                .map(|p| p.modbus_disabled)
+                .unwrap_or(false)
+            {
+                wake.notified().await;
+                continue;
+            }
             loop {
                 let ready = protocol_for_poll_task
                     .lock()
@@ -384,6 +443,11 @@ async fn connect_after_gatt(
                     }
                 }
                 _ = &mut plain_timer => {
+                    let skip_modbus = poll_policy_notify
+                        .lock()
+                        .map(|p| p.modbus_disabled)
+                        .unwrap_or(false);
+                    if !skip_modbus {
                     let session = protocol_for_notify.lock().expect("protocol lock");
                     if session.phase == HandshakePhase::WaitingAuth && !session.auth_started() {
                         drop(session);
@@ -396,6 +460,7 @@ async fn connect_after_gatt(
                         }
                         let _ = event_for_plain.send(());
                         notify_poll(&poll_policy_notify);
+                    }
                     }
                 }
                 maybe_cmd = session_cmd_rx.recv() => {
@@ -505,6 +570,64 @@ async fn connect_after_gatt(
                                 }
                                 notify_ui_force(&ui, true);
                                 let _ = event_tx.send(());
+                            });
+                        }
+                        Some(SessionCommand::DisplayBind {
+                            slave_id,
+                            target_address,
+                            target_regs,
+                            mode_address,
+                            mode_value,
+                            done,
+                        }) => {
+                            let protocol = protocol_for_write.clone();
+                            let write_tx = write_tx.clone();
+                            let gate = gate_for_write.clone();
+                            let ui = ui_refresh_for_notify.clone();
+                            let event_tx = event_for_notify.clone();
+                            spawn_tracked(&in_flight_for_notify, async move {
+                                let result = async {
+                                    write_holding_registers(
+                                        &protocol,
+                                        &write_tx,
+                                        &gate,
+                                        slave_id,
+                                        target_address,
+                                        &target_regs,
+                                        None,
+                                        None,
+                                    )
+                                    .await?;
+                                    write_holding_registers(
+                                        &protocol,
+                                        &write_tx,
+                                        &gate,
+                                        slave_id,
+                                        mode_address,
+                                        &[mode_value],
+                                        None,
+                                        None,
+                                    )
+                                    .await?;
+                                    Ok(())
+                                }
+                                .await;
+                                if let Err(err) = &result {
+                                    warn!(
+                                        target: "ble_gui::worker",
+                                        "磁吸屏配对写入失败: {err}",
+                                    );
+                                }
+                                let _ = done.send(result);
+                                notify_ui_force(&ui, true);
+                                let _ = event_tx.send(());
+                            });
+                        }
+                        Some(SessionCommand::DisplayHost { op, done }) => {
+                            let peripheral = peripheral_watch.clone();
+                            spawn_tracked(&in_flight_for_notify, async move {
+                                let result = display_host_gatt(&peripheral, op).await;
+                                let _ = done.send(result);
                             });
                         }
                         Some(SessionCommand::StartOta { job }) => {

@@ -161,6 +161,7 @@ fn on_peer_disconnect(
     stop_polling(poll_policy);
     if let Ok(mut p) = poll_policy.lock() {
         p.ota_busy = false;
+        p.modbus_disabled = false;
     }
     clear_live_on_disconnect(modbus_live);
     if let Ok(mut g) = ota.lock() {
@@ -615,4 +616,54 @@ async fn connect_gatt_with_retry(
         }
     }
     Err("BLE 连接失败：Not connected".into())
+}
+
+async fn display_host_gatt(
+    peripheral: &Peripheral,
+    op: super::DisplayHostOp,
+) -> Result<super::DisplayHostReply, String> {
+    use super::uuids::display_host_uuid;
+    let chars = peripheral.characteristics();
+    let find = |which: u8| -> Result<Characteristic, String> {
+        let id = display_host_uuid(which);
+        chars
+            .iter()
+            .find(|c| c.uuid == id)
+            .cloned()
+            .ok_or_else(|| "这台设备没有 DispHost 屏幕服务".to_string())
+    };
+    match op {
+        super::DisplayHostOp::ReadMac => {
+            let chr = find(2)?;
+            let value = peripheral
+                .read(&chr)
+                .await
+                .map_err(|err| format!("读取地址失败：{err}"))?;
+            if value.len() != 6 {
+                return Err(format!("地址长度是 {} 字节", value.len()));
+            }
+            let mut mac = [0u8; 6];
+            mac.copy_from_slice(&value);
+            Ok(super::DisplayHostReply::Mac(mac))
+        }
+        super::DisplayHostOp::WriteRecord { kind, plain } => {
+            let chr = find(3)?;
+            let mut body = [0u8; 17];
+            body[0] = kind;
+            body[1..].copy_from_slice(&plain);
+            peripheral
+                .write(&chr, &body, WriteType::WithResponse)
+                .await
+                .map_err(|err| format!("写入屏幕数据失败：{err}"))?;
+            Ok(super::DisplayHostReply::Ack)
+        }
+        super::DisplayHostOp::Control(op) => {
+            let chr = find(4)?;
+            peripheral
+                .write(&chr, &[op], WriteType::WithResponse)
+                .await
+                .map_err(|err| format!("写入屏幕控制失败：{err}"))?;
+            Ok(super::DisplayHostReply::Ack)
+        }
+    }
 }

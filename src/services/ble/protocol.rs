@@ -34,6 +34,8 @@ pub struct ProtocolSession {
     auth_succeeded: bool,
     key_exchange_done: bool,
     encryption_ready: bool,
+    /// DispHost 从连接起就是明文，蓝牙升级直接写 FF00，不等 2A2A。
+    plaintext_ota: bool,
     md5_hash: Option<[u8; 16]>,
     new_aes_key: Option<[u8; 16]>,
     iot_public_key: Option<[u8; 64]>,
@@ -53,6 +55,7 @@ impl ProtocolSession {
             auth_succeeded: false,
             key_exchange_done: false,
             encryption_ready: false,
+            plaintext_ota: false,
             md5_hash: None,
             new_aes_key: None,
             iot_public_key: None,
@@ -71,6 +74,18 @@ impl ProtocolSession {
 
     pub fn is_encryption_ready(&self) -> bool {
         self.encryption_ready
+    }
+
+    pub fn allows_plaintext_ota(&self) -> bool {
+        self.plaintext_ota && self.phase == HandshakePhase::Plaintext
+    }
+
+    /// DispHost 没有加密握手。链路立即按明文收发，供 FF00 上的 XMODEM 升级使用。
+    pub fn enter_plaintext_link(&mut self) {
+        self.phase = HandshakePhase::Plaintext;
+        self.encryption_ready = false;
+        self.plaintext_ota = true;
+        self.rx.set_plaintext();
     }
 
     pub fn modbus_ready(&self) -> bool {

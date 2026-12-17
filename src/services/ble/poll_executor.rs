@@ -408,6 +408,9 @@ pub async fn poll_foreground_once(
     query_generation: &Arc<AtomicU64>,
     gate: &ModbusGate,
 ) {
+    if policy.lock().map(|p| p.modbus_disabled).unwrap_or(false) {
+        return;
+    }
     let ready = protocol.lock().expect("protocol lock").modbus_ready();
     if !ready {
         return;

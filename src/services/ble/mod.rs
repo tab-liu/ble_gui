@@ -24,6 +24,19 @@
 //!   （通常由 [`crate::services::poll_sync`] 完成）。
 //! - Windows：Connect 不要先 StopScan；GATT 失败会重试。`conn_opt` 尽量把间隔压到 ~15ms。
 
+/// DispHost 屏幕服务上的一次操作。
+pub enum DisplayHostOp {
+    ReadMac,
+    WriteRecord { kind: u8, plain: [u8; 16] },
+    Control(u8),
+}
+
+/// [`DisplayHostOp`] 的结果。
+pub enum DisplayHostReply {
+    Mac([u8; 6]),
+    Ack,
+}
+
 mod crypto;
 mod link_log;
 pub mod modbus;
@@ -33,7 +46,7 @@ mod poll_policy;
 mod protocol;
 mod ota;
 mod http_ota;
-mod runtime;
+pub(crate) mod runtime;
 mod state;
 mod target;
 mod transport;
@@ -74,6 +87,8 @@ struct BleServiceInner {
     ui_refresh: UiRefreshSlot,
     poll_policy: poll_policy::SharedPollPolicy,
     cancel_connect: Arc<AtomicBool>,
+    /// 对外广播占用收音机时为 true。这段时间不能再开扫描。
+    radio_hold: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -94,6 +109,7 @@ impl BleService {
         let (event_tx, event_rx) = mpsc::channel();
         let ui_refresh: UiRefreshSlot = Arc::new(Mutex::new(None));
         let cancel_connect = Arc::new(AtomicBool::new(false));
+        let radio_hold = Arc::new(AtomicBool::new(false));
 
         let runtime = TokioRuntime::new();
         let worker_state = state.clone();
@@ -127,6 +143,7 @@ impl BleService {
                 ui_refresh,
                 poll_policy,
                 cancel_connect,
+                radio_hold,
             }),
         }
     }
@@ -157,6 +174,14 @@ impl BleService {
 
     pub fn ui_page(&self) -> AppPage {
         self.inner.poll_policy.lock().expect("poll policy lock").ui_page
+    }
+
+    pub fn modbus_disabled(&self) -> bool {
+        self.inner
+            .poll_policy
+            .lock()
+            .expect("poll policy lock")
+            .modbus_disabled
     }
 
     pub fn shared_poll_policy(&self) -> poll_policy::SharedPollPolicy {
@@ -190,7 +215,18 @@ impl BleService {
         changed
     }
 
+    pub fn radio_hold_flag(&self) -> Arc<AtomicBool> {
+        self.inner.radio_hold.clone()
+    }
+
     pub fn start_scan(&self) {
+        if self.inner.radio_hold.load(Ordering::Acquire) {
+            if let Ok(mut inner) = self.inner.state.lock() {
+                inner.phase = LinkPhase::Idle;
+                inner.status_detail = "正在对外广播，扫描已暂停".into();
+            }
+            return;
+        }
         if self.is_scanning() {
             return;
         }
@@ -198,7 +234,17 @@ impl BleService {
     }
 
     pub fn stop_scan(&self) {
-        let _ = self.inner.cmd_tx.send(BleCommand::StopScan);
+        let _ = self.inner.cmd_tx.send(BleCommand::StopScan { done: None });
+    }
+
+    /// 请求停扫描，并返回完成通知。Windows 上要等监听停掉才能开始广播。
+    pub fn begin_stop_scan(&self) -> tokio::sync::oneshot::Receiver<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = self
+            .inner
+            .cmd_tx
+            .send(BleCommand::StopScan { done: Some(tx) });
+        rx
     }
 
     pub fn connect(&self, address: &str) -> bool {
@@ -249,6 +295,35 @@ impl BleService {
             values,
             bit,
             field,
+        });
+    }
+
+    /// 读写 DispHost 上的屏幕服务（地址、0x80/0x81 明文、广播开关、快速配对）。
+    pub fn display_host(
+        &self,
+        op: DisplayHostOp,
+        done: tokio::sync::oneshot::Sender<Result<DisplayHostReply, String>>,
+    ) {
+        let _ = self.inner.cmd_tx.send(BleCommand::DisplayHost { op, done });
+    }
+
+    /// 磁吸屏连接配对：先写 21000 目标参数，再写配对模式寄存器。
+    pub fn display_bind(
+        &self,
+        slave_id: u8,
+        target_address: u16,
+        target_regs: Vec<u16>,
+        mode_address: u16,
+        mode_value: u16,
+        done: tokio::sync::oneshot::Sender<Result<(), String>>,
+    ) {
+        let _ = self.inner.cmd_tx.send(BleCommand::DisplayBind {
+            slave_id,
+            target_address,
+            target_regs,
+            mode_address,
+            mode_value,
+            done,
         });
     }
 

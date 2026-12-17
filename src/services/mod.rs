@@ -13,9 +13,11 @@
 //! | [`ble_favorites`] | 收藏设备列表 |
 //! | [`theme`] | 明暗主题 |
 //! | [`firmware`] | 固件升级：选文件、识别头、BLE XMODEM 或本机 HTTP + `00 09` |
+//! | [`display`] | 磁吸屏：经 DispHost 下发 0x80/0x81，并让它发快速配对 |
 
 pub mod ble;
 pub mod ble_favorites;
+pub mod display;
 pub mod config_dir;
 pub mod device_config_store;
 pub mod firmware;

@@ -134,7 +134,13 @@ fn on_worker_event(
     let edge = connected != was_connected.get();
     if edge {
         if connected {
-            ctx.modbus.on_connected();
+            let name = ctx.ble.snapshot().device_name;
+            if crate::services::display::is_display_device(&name) {
+                set_app_page(ui, ctx, AppPage::Display);
+                ctx.display.on_host_connected(&ctx.ble);
+            } else {
+                ctx.modbus.on_connected();
+            }
         } else {
             ctx.modbus.on_disconnected();
         }
@@ -142,7 +148,7 @@ fn on_worker_event(
         was_connected.set(connected);
     }
 
-    let read_mode = if connected {
+    let read_mode = if connected && !ctx.ble.modbus_disabled() {
         Some(ctx.modbus.read_mode())
     } else {
         None

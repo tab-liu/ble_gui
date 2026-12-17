@@ -2,3 +2,11 @@
 /ble_connect.log
 /assets/app.icns
 /assets/app_icon.png
+
+/ref/display_host_sender/build/
+/ref/display_host_sender/.cache/
+/ref/display_host_sender/.vscode/
+/ref/display_host_sender/sdkconfig
+/ref/display_host_sender/sdkconfig.old
+/ref/display_host_sender/managed_components/
+/ref/display_host_sender/dependencies.lock
