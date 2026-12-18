@@ -100,6 +100,8 @@ pub struct BleInner {
     pub scan_devices: Vec<BleScanEntry>,
     /// 听到 `0x80` / `0x81` 的主机，按广播地址区分。
     screen_hosts: Vec<ScreenHost>,
+    /// 每个地址最后一帧磁吸屏原文。主机被超时删掉后仍留着，避免适配器缓存把同一帧又插回来。
+    screen_last_frames: HashMap<String, Vec<u8>>,
     /// 同一地址其它广播（可连接包、扫描响应）里见过的主机名。
     adv_names: HashMap<String, String>,
     /// 本次扫描里最近一次真正收到广播的时刻。适配器缓存里的旧设备没有这项。
@@ -118,6 +120,7 @@ impl Default for BleInner {
             rssi: 0,
             scan_devices: Vec::new(),
             screen_hosts: Vec::new(),
+            screen_last_frames: HashMap::new(),
             adv_names: HashMap::new(),
             scan_seen_at: HashMap::new(),
             scan_list_generation: 0,
@@ -210,9 +213,16 @@ impl BleInner {
             }
         }
         let resolved = resolved.to_string();
+        let frame_key = crate::services::ble_favorites::normalize_address(address);
         let idx = self.screen_hosts.iter().position(|host| {
             crate::services::ble_favorites::addresses_equal(&host.address, address)
         });
+        // 列表里已经没有这台主机时，适配器 properties 里往往还是关掉广播前的最后一包。
+        // 原文相同就不要新建，否则删掉后会马上冒出一条只带着最后那个记录（常见是 0x80）的主机。
+        if idx.is_none() && self.screen_last_frames.get(&frame_key).map(Vec::as_slice) == Some(frame)
+        {
+            return false;
+        }
         let host = if let Some(idx) = idx {
             &mut self.screen_hosts[idx]
         } else {
@@ -266,6 +276,9 @@ impl BleInner {
         if slot.as_ref() != Some(&plain) {
             *slot = Some(plain);
             changed = true;
+        }
+        if fresh {
+            self.screen_last_frames.insert(frame_key, frame.to_vec());
         }
         if idx.is_none() {
             changed = true;
@@ -494,6 +507,37 @@ mod tests {
         inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -18, false, 0x80, [3; 16], b"pkt-a2");
         assert!(inner.screen_hosts[0].seen > old);
         assert_eq!(inner.screen_hosts[1].seen, other);
+    }
+
+    #[test]
+    fn pruned_host_is_not_revived_by_the_cached_frame() {
+        let mut inner = BleInner::default();
+        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-80");
+        inner.screen_hosts[0].seen = Instant::now() - Duration::from_secs(61);
+        assert!(inner.prune_stale_screen_hosts(SCREEN_HOST_STALE_AFTER));
+        assert!(inner.screen_hosts.is_empty());
+        assert!(!inner.note_screen_adv(
+            "AA:BB:CC:DD:EE:01",
+            "A",
+            -20,
+            false,
+            0x80,
+            [1; 16],
+            b"pkt-80",
+        ));
+        assert!(inner.screen_hosts.is_empty());
+        assert!(inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:01",
+            "A",
+            -18,
+            false,
+            0x81,
+            [2; 16],
+            b"pkt-81",
+        ));
+        assert_eq!(inner.screen_hosts.len(), 1);
+        assert!(inner.screen_hosts[0].realtime.is_none());
+        assert_eq!(inner.screen_hosts[0].settings, Some([2; 16]));
     }
 
     #[test]
