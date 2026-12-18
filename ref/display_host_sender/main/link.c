@@ -16,6 +16,9 @@
 #include "services/gap/ble_svc_gap.h"
 #include "store/config/ble_store_config.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/timers.h"
+
 void ble_store_config_init(void);
 
 #define ADV_INST_LINK 0
@@ -38,6 +41,30 @@ static const uint8_t s_scan_rsp[] = {
 static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
 static bool s_link_up;
 static int s_link_connectable = -1;
+static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static TimerHandle_t s_link_timer;
+
+/* 监督超时 2 秒。电脑杀掉进程时往往不发断开，靠这条超时把旧链路清掉。 */
+#define LINK_SUPERVISION_UNITS 200
+
+static int start_link_adv(void);
+static void link_down(void);
+
+static void request_short_timeout(uint16_t conn_handle)
+{
+    struct ble_gap_upd_params params;
+    int rc;
+
+    memset(&params, 0, sizeof(params));
+    params.itvl_min = 24;
+    params.itvl_max = 40;
+    params.latency = 0;
+    params.supervision_timeout = LINK_SUPERVISION_UNITS;
+    rc = ble_gap_update_params(conn_handle, &params);
+    if (rc != 0 && rc != BLE_HS_EALREADY) {
+        ESP_LOGW(TAG, "缩短链路超时失败 rc=%d", rc);
+    }
+}
 
 static int start_link_adv(void)
 {
@@ -46,11 +73,19 @@ static int start_link_adv(void)
     int connectable = s_link_up ? 0 : 1;
     int rc;
 
+    if (ble_gap_ext_adv_active(ADV_INST_LINK)) {
+        if (s_link_connectable == connectable) {
+            return 0;
+        }
+        s_link_connectable = -1;
+        rc = ble_gap_ext_adv_stop(ADV_INST_LINK);
+        if (rc != 0 && rc != BLE_HS_EALREADY) {
+            ESP_LOGE(TAG, "停止主机名广播失败 rc=%d", rc);
+            return rc;
+        }
+    }
     if (ble_gap_ext_adv_active(ADV_INST_LINK) && s_link_connectable == connectable) {
         return 0;
-    }
-    if (ble_gap_ext_adv_active(ADV_INST_LINK)) {
-        return ble_gap_ext_adv_stop(ADV_INST_LINK);
     }
 
     memset(&params, 0, sizeof(params));
@@ -94,10 +129,42 @@ static int start_link_adv(void)
         return rc;
     }
     s_link_connectable = connectable;
-    if (s_link_up) {
-        ESP_LOGI(TAG, "已连接，继续广播主机名");
+    if (connectable) {
+        ESP_LOGI(TAG, "主机名广播可连接");
+    } else {
+        ESP_LOGI(TAG, "已连接，主机名广播改为不可连接");
     }
     return 0;
+}
+
+static void link_down(void)
+{
+    bool was_up = s_link_up;
+
+    s_link_up = false;
+    s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    if (was_up) {
+        adv_display_set_connected(false);
+        pc_gatt_set_conn(BLE_HS_CONN_HANDLE_NONE);
+        ff00_set_conn(BLE_HS_CONN_HANDLE_NONE);
+        host_ota_on_disconnect();
+    }
+    start_link_adv();
+}
+
+static void link_watch(TimerHandle_t timer)
+{
+    struct ble_gap_conn_desc desc;
+
+    (void)timer;
+    if (!s_link_up) {
+        return;
+    }
+    if (ble_gap_conn_find(s_conn_handle, &desc) == 0) {
+        return;
+    }
+    ESP_LOGW(TAG, "旧连接已失效，恢复可连接广播");
+    link_down();
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)
@@ -106,11 +173,18 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
+            struct ble_gap_conn_desc desc;
+
             ESP_LOGI(TAG, "上位机已连接 handle=%d", event->connect.conn_handle);
             s_link_up = true;
+            s_conn_handle = event->connect.conn_handle;
             adv_display_set_connected(true);
             pc_gatt_set_conn(event->connect.conn_handle);
             ff00_set_conn(event->connect.conn_handle);
+            if (ble_gap_conn_find(s_conn_handle, &desc) == 0) {
+                ESP_LOGI(TAG, "当前监督超时 %u ms", desc.supervision_timeout * 10);
+            }
+            request_short_timeout(s_conn_handle);
             start_link_adv();
         } else {
             ESP_LOGW(TAG, "连接失败 status=%d", event->connect.status);
@@ -119,13 +193,17 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return 0;
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "上位机已断开 reason=%d", event->disconnect.reason);
-        adv_display_set_connected(false);
-        pc_gatt_set_conn(BLE_HS_CONN_HANDLE_NONE);
-        ff00_set_conn(BLE_HS_CONN_HANDLE_NONE);
-        host_ota_on_disconnect();
-        s_link_up = false;
-        start_link_adv();
+        link_down();
         return 0;
+    case BLE_GAP_EVENT_CONN_UPDATE_REQ: {
+        struct ble_gap_upd_params *self = event->conn_update_req.self_params;
+        uint32_t min_units = ((uint32_t)(1 + self->latency) * self->itvl_max + 3) / 4;
+
+        if (min_units < LINK_SUPERVISION_UNITS && self->supervision_timeout > LINK_SUPERVISION_UNITS) {
+            self->supervision_timeout = LINK_SUPERVISION_UNITS;
+        }
+        return 0;
+    }
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "ATT MTU=%u", event->mtu.value);
         return 0;
@@ -217,5 +295,9 @@ void link_start(void)
     }
     ble_store_config_init();
     adv_display_task_start();
+    s_link_timer = xTimerCreate("link_watch", pdMS_TO_TICKS(500), pdTRUE, NULL, link_watch);
+    if (s_link_timer == NULL || xTimerStart(s_link_timer, 0) != pdPASS) {
+        ESP_LOGE(TAG, "链路监视定时器启动失败");
+    }
     nimble_port_freertos_init(host_task);
 }
