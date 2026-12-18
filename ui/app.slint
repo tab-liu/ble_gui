@@ -197,6 +197,28 @@ export component MainWindow inherits Window {
     in-out property <int> display-hour: 0;
     in-out property <int> display-minute: 0;
     in-out property <int> display-second: 0;
+    in-out property <int> display-soc: 50;
+    in-out property <int> display-charge-status: 0;
+    in property <float> display-charge-fill: 0.5;
+    in-out property <bool> display-follow-now: false;
+    in-out property <bool> display-time-closed: false;
+    in-out property <int> display-charge-minutes: 0;
+    in-out property <int> display-input-power: 0;
+    in-out property <int> display-output-power: 0;
+    in-out property <bool> display-storm: false;
+    in-out property <bool> display-alarm: false;
+    in-out property <bool> display-pv-online: false;
+    in-out property <bool> display-grid-online: false;
+    in-out property <int> display-money: 0;
+    in-out property <int> display-outage: 0;
+    in-out property <int> display-sleep-time: 5;
+    in-out property <int> display-temp-unit: 1;
+    in-out property <bool> display-high-power: false;
+    in-out property <bool> display-output-memory: false;
+    in-out property <bool> display-fast: false;
+    in-out property <bool> display-quiet: false;
+    in-out property <bool> display-eco: false;
+    in-out property <bool> display-backup: false;
 
     in property <[ScreenHostRow]> screen-hosts;
     in property <string> screen-empty: "";
@@ -205,14 +227,24 @@ export component MainWindow inherits Window {
     in property <bool> screen-has-realtime: false;
     in property <bool> screen-has-settings: false;
     in property <bool> screen-has-bind: false;
+    in property <bool> screen-realtime-lit: false;
+    in property <bool> screen-settings-lit: false;
+    in property <bool> screen-bind-lit: false;
+    in-out property <string> screen-pulse-host: "";
+    in-out property <int> screen-realtime-seq: 0;
+    in-out property <int> screen-settings-seq: 0;
+    in-out property <int> screen-bind-seq: 0;
     in property <string> screen-bind-cmd: "";
     in property <string> screen-bind-mac: "";
     in property <string> screen-soc: "";
+    in property <int> screen-soc-value: 0;
+    in property <float> screen-charge-fill: 0;
     in property <string> screen-minutes: "";
     in property <string> screen-input-power: "";
     in property <string> screen-output-power: "";
     in property <string> screen-charge-text: "";
     in property <bool> screen-charging: false;
+    in property <bool> screen-pv-online: false;
     in property <bool> screen-grid-online: false;
     in property <bool> screen-storm: false;
     in property <bool> screen-alarm: false;
@@ -290,7 +322,8 @@ export component MainWindow inherits Window {
     callback display-quick-pair();
     callback display-quick-unbind();
     callback display-adv-toggled(bool);
-    callback display-use-now();
+    callback display-follow-changed(bool);
+    callback display-close-time(bool);
     callback display-realtime-edited(int, int, int, int, int, int);
     callback display-settings-edited(int, int, int, int, int, int, int, int, int, int, int, int);
     callback screen-select(string);
@@ -597,10 +630,33 @@ export component MainWindow inherits Window {
                             hour <=> root.display-hour;
                             minute <=> root.display-minute;
                             second <=> root.display-second;
+                            soc <=> root.display-soc;
+                            charge-status <=> root.display-charge-status;
+                            charge-fill: root.display-charge-fill;
+                            charge-minutes <=> root.display-charge-minutes;
+                            input-power <=> root.display-input-power;
+                            output-power <=> root.display-output-power;
+                            storm <=> root.display-storm;
+                            alarm <=> root.display-alarm;
+                            pv-online <=> root.display-pv-online;
+                            grid-online <=> root.display-grid-online;
+                            money <=> root.display-money;
+                            outage <=> root.display-outage;
+                            sleep-time <=> root.display-sleep-time;
+                            temp-unit <=> root.display-temp-unit;
+                            high-power <=> root.display-high-power;
+                            output-memory <=> root.display-output-memory;
+                            fast <=> root.display-fast;
+                            quiet <=> root.display-quiet;
+                            eco <=> root.display-eco;
+                            backup <=> root.display-backup;
+                            follow-now <=> root.display-follow-now;
+                            time-closed <=> root.display-time-closed;
                             quick-pair => { root.display-quick-pair(); }
                             quick-unbind => { root.display-quick-unbind(); }
                             adv-toggled(on) => { root.display-adv-toggled(on); }
-                            use-now => { root.display-use-now(); }
+                            follow-changed(on) => { root.display-follow-changed(on); }
+                            close-time(closed) => { root.display-close-time(closed); }
                             realtime-edited(soc, minutes, energy, input, output, status) => {
                                 root.display-realtime-edited(soc, minutes, energy, input, output, status);
                             }
@@ -617,6 +673,9 @@ export component MainWindow inherits Window {
                             has-realtime: root.screen-has-realtime;
                             has-settings: root.screen-has-settings;
                             has-bind: root.screen-has-bind;
+                            realtime-lit: root.screen-realtime-lit;
+                            settings-lit: root.screen-settings-lit;
+                            bind-lit: root.screen-bind-lit;
                             bind-cmd: root.screen-bind-cmd;
                             bind-mac: root.screen-bind-mac;
                             soc: root.screen-soc;
@@ -625,6 +684,8 @@ export component MainWindow inherits Window {
                             output-power: root.screen-output-power;
                             charge-text: root.screen-charge-text;
                             charging: root.screen-charging;
+                            charge-fill: root.screen-charge-fill;
+                            pv-online: root.screen-pv-online;
                             grid-online: root.screen-grid-online;
                             storm: root.screen-storm;
                             alarm: root.screen-alarm;

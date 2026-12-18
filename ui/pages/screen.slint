@@ -47,11 +47,68 @@ component ReadLamp inherits Rectangle {
     }
 }
 
+component SocBar inherits Rectangle {
+    in property <bool> charging;
+    in property <float> fill;
+    in property <string> text;
+
+    height: 36px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.charging ? Theme.accent : Theme.border;
+    background: Theme.bg-window;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width * root.fill;
+        height: parent.height;
+        background: root.charging ? Theme.accent : Theme.bg-nav-selected;
+    }
+
+    Text {
+        text: root.text;
+        color: root.charging ? #ffffff : Theme.text-secondary;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component FrameTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> lit;
+
+    spacing: 8px;
+    alignment: start;
+
+    Text {
+        text: root.text;
+        color: Theme.text-primary;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        horizontal-stretch: 0;
+        vertical-stretch: 0;
+        border-radius: 4px;
+        background: root.lit ? Theme.success : Theme.border;
+    }
+}
+
 component HostRow inherits Rectangle {
     in property <string> address;
     in property <string> name;
     in property <string> rssi;
     in property <string> soc;
+    in property <int> link;
     in property <bool> selected;
     callback clicked();
 
@@ -80,7 +137,7 @@ component HostRow inherits Rectangle {
 
             Text {
                 text: root.name == "" ? root.address : root.name;
-                color: Theme.text-primary;
+                color: root.link == 2 ? Theme.error : root.link == 1 ? Theme.warning : Theme.success;
                 font-size: 13px;
                 font-weight: 600;
                 overflow: elide;
@@ -95,7 +152,7 @@ component HostRow inherits Rectangle {
 
             Text {
                 text: root.soc == "" ? root.rssi : root.rssi + "    " + root.soc;
-                color: Theme.success;
+                color: Theme.text-secondary;
                 font-size: 11px;
                 overflow: elide;
             }
@@ -111,6 +168,9 @@ export component ScreenPage inherits VerticalBox {
     in property <bool> has-realtime;
     in property <bool> has-settings;
     in property <bool> has-bind;
+    in property <bool> realtime-lit;
+    in property <bool> settings-lit;
+    in property <bool> bind-lit;
     in property <string> bind-cmd;
     in property <string> bind-mac;
     in property <string> soc;
@@ -119,6 +179,8 @@ export component ScreenPage inherits VerticalBox {
     in property <string> output-power;
     in property <string> charge-text;
     in property <bool> charging;
+    in property <float> charge-fill;
+    in property <bool> pv-online;
     in property <bool> grid-online;
     in property <bool> storm;
     in property <bool> alarm;
@@ -199,6 +261,7 @@ export component ScreenPage inherits VerticalBox {
                             name: host.name;
                             rssi: host.rssi;
                             soc: host.soc;
+                            link: host.link;
                             selected: host.address == root.selected;
                             clicked => { root.select(host.address); }
                         }
@@ -239,12 +302,7 @@ export component ScreenPage inherits VerticalBox {
                         padding: 14px;
                         spacing: 8px;
 
-                        Text {
-                            text: "实时 0x80";
-                            color: Theme.text-primary;
-                            font-size: 14px;
-                            font-weight: 600;
-                        }
+                        FrameTitle { text: "实时 0x80"; lit: root.realtime-lit; }
 
                         if !root.has-realtime: Text {
                             text: "还没收到这一帧";
@@ -261,9 +319,15 @@ export component ScreenPage inherits VerticalBox {
                             ValueCell { caption: "输出 W"; value: root.output-power; }
                         }
 
+                        if root.has-realtime: SocBar {
+                            charging: root.charging;
+                            fill: root.charge-fill;
+                            text: root.charge-text;
+                        }
+
                         if root.has-realtime: GridLayout {
                             spacing: 8px;
-                            ReadLamp { row: 0; col: 0; text: root.charge-text; on: root.charging; }
+                            ReadLamp { row: 0; col: 0; text: "PV 接入"; on: root.pv-online; }
                             ReadLamp { row: 0; col: 1; text: "电网在线"; on: root.grid-online; }
                             ReadLamp { row: 0; col: 2; text: "风暴预警"; on: root.storm; }
                             ReadLamp { row: 0; col: 3; text: "有告警"; on: root.alarm; }
@@ -281,12 +345,7 @@ export component ScreenPage inherits VerticalBox {
                         padding: 14px;
                         spacing: 8px;
 
-                        Text {
-                            text: "设置 0x81";
-                            color: Theme.text-primary;
-                            font-size: 14px;
-                            font-weight: 600;
-                        }
+                        FrameTitle { text: "设置 0x81"; lit: root.settings-lit; }
 
                         if !root.has-settings: Text {
                             text: "还没收到这一帧";
@@ -326,12 +385,7 @@ export component ScreenPage inherits VerticalBox {
                         padding: 14px;
                         spacing: 8px;
 
-                        Text {
-                            text: "快速配对 0x85";
-                            color: Theme.text-primary;
-                            font-size: 14px;
-                            font-weight: 600;
-                        }
+                        FrameTitle { text: "快速配对 0x85"; lit: root.bind-lit; }
 
                         HorizontalLayout {
                             alignment: start;

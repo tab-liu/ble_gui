@@ -1,3 +1,142 @@
+fn screen_listen_phase(phase: LinkPhase) -> bool {
+    matches!(
+        phase,
+        LinkPhase::GattReady | LinkPhase::Handshake | LinkPhase::Encrypted
+    )
+}
+
+/// 连接保持期间继续收屏幕广播。不改连接状态，也不刷新主页的扫描列表。
+fn spawn_screen_listen(
+    adapter: Adapter,
+    state: SharedBleState,
+    ui_refresh: super::UiRefreshSlot,
+    known: KnownMap,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        run_screen_listen(adapter, state, ui_refresh, known).await;
+    })
+}
+
+async fn run_screen_listen(
+    adapter: Adapter,
+    state: SharedBleState,
+    ui_refresh: super::UiRefreshSlot,
+    known: KnownMap,
+) {
+    let mut events = match adapter.events().await {
+        Ok(events) => events,
+        Err(err) => {
+            warn!(target: "ble_gui::services::ble", "连接后听屏幕广播失败：{err}");
+            return;
+        }
+    };
+    if let Err(err) = adapter.start_scan(ScanFilter::default()).await {
+        warn!(target: "ble_gui::services::ble", "连接后听屏幕广播失败：{err}");
+        return;
+    }
+    info!(target: "ble_gui::services::ble", "已连接，继续收屏幕广播");
+
+    let mut poll = tokio::time::interval(Duration::from_millis(SCAN_SYNC_INTERVAL_MS));
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    poll.tick().await;
+
+    loop {
+        if !screen_listen_phase(state.lock().expect("ble state lock").phase) {
+            break;
+        }
+        tokio::select! {
+            _ = poll.tick() => {
+                let changed = sync_screen_peripherals(&adapter, &state, &known).await;
+                let pruned = {
+                    let mut inner = state.lock().expect("ble state lock");
+                    if !screen_listen_phase(inner.phase) {
+                        false
+                    } else {
+                        inner.prune_stale_screen_hosts(crate::services::ble::state::SCREEN_HOST_STALE_AFTER)
+                    }
+                };
+                if changed || pruned {
+                    notify_ui_force(&ui_refresh, true);
+                }
+            }
+            maybe_event = events.next() => {
+                match maybe_event {
+                    None => break,
+                    Some(event) => {
+                        if !screen_listen_phase(state.lock().expect("ble state lock").phase) {
+                            break;
+                        }
+                        let id = match event {
+                            CentralEvent::DeviceDiscovered(id)
+                            | CentralEvent::DeviceUpdated(id)
+                            | CentralEvent::ServicesAdvertisement { id, .. }
+                            | CentralEvent::ManufacturerDataAdvertisement { id, .. } => id,
+                            _ => continue,
+                        };
+                        if ingest_screen(&adapter, &id, &state, &known).await {
+                            notify_ui_force(&ui_refresh, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn sync_screen_peripherals(
+    adapter: &Adapter,
+    state: &SharedBleState,
+    known: &KnownMap,
+) -> bool {
+    let Ok(peripherals) = adapter.peripherals().await else {
+        return false;
+    };
+    let mut changed = false;
+    for peripheral in peripherals {
+        if ingest_screen(adapter, &peripheral.id(), state, known).await {
+            changed = true;
+        }
+    }
+    changed
+}
+
+async fn ingest_screen(
+    adapter: &Adapter,
+    id: &PeripheralId,
+    state: &SharedBleState,
+    known: &KnownMap,
+) -> bool {
+    if !screen_listen_phase(state.lock().expect("ble state lock").phase) {
+        return false;
+    }
+    let Ok(peripheral) = find_peripheral_by_id(adapter, id).await else {
+        return false;
+    };
+    let Ok(Some(props)) = peripheral.properties().await else {
+        return false;
+    };
+    let address = format_address(props.address);
+    known
+        .lock()
+        .expect("known lock")
+        .insert(address.clone(), id.clone());
+    let name = props
+        .local_name
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let rssi = props.rssi.unwrap_or(-100);
+    {
+        let mut inner = state.lock().expect("ble state lock");
+        if !screen_listen_phase(inner.phase) {
+            return false;
+        }
+        inner.remember_adv_name(&address, &name);
+    }
+    note_screen_frames(state, false, &address, &name, rssi as i32, &props)
+}
+
 fn spawn_scan_loop(
     adapter: Adapter,
     state: SharedBleState,
@@ -129,7 +268,7 @@ async fn run_scan_loop(
                 let pruned = {
                     let mut inner = state.lock().expect("ble state lock");
                     let devices = inner.prune_stale_scan_devices(SCAN_STALE_AFTER);
-                    let screens = inner.prune_stale_screen_hosts(SCAN_STALE_AFTER);
+                    let screens = inner.prune_stale_screen_hosts(crate::services::ble::state::SCREEN_HOST_STALE_AFTER);
                     devices || screens
                 };
                 if pruned {
@@ -385,6 +524,7 @@ fn note_screen_frames(
             opened.host_connected,
             opened.record,
             opened.plain,
+            data,
         ) {
             changed = true;
         }

@@ -30,6 +30,9 @@ impl BleScanEntry {
     }
 }
 
+/// 屏幕主机超过这个时间没有新的 `0x80` / `0x81` / `0x85`，就从 Display 列表移除。
+pub const SCREEN_HOST_STALE_AFTER: Duration = Duration::from_secs(60);
+
 /// 一台正在给磁吸屏广播的主机。明文是解开后的 16 字节，没有收到的那一帧是 `None`。
 #[derive(Clone, Debug)]
 pub struct ScreenHost {
@@ -40,8 +43,13 @@ pub struct ScreenHost {
     pub realtime: Option<[u8; 16]>,
     pub settings: Option<[u8; 16]>,
     pub bind: Option<[u8; 16]>,
+    pub realtime_seq: u32,
+    pub settings_seq: u32,
+    pub bind_seq: u32,
     seen: Instant,
     rssi_pushed: Instant,
+    /// 上一帧磁吸屏厂商数据。内容没变就不当作新的屏幕广播。
+    last_frame: Vec<u8>,
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +61,10 @@ pub struct ScreenHostView {
     pub realtime: Option<[u8; 16]>,
     pub settings: Option<[u8; 16]>,
     pub bind: Option<[u8; 16]>,
+    pub silent: Duration,
+    pub realtime_seq: u32,
+    pub settings_seq: u32,
+    pub bind_seq: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +177,8 @@ impl BleInner {
             .unwrap_or_default()
     }
 
-    /// 记下这台主机刚发出的一帧屏幕数据。只在真正收到广播时调用。
+    /// 记下这台主机的一帧屏幕数据。`frame` 是厂商数据原文。
+    /// 和上次相同就只当缓存重读，不刷新这台主机自己的超时。
     pub fn note_screen_adv(
         &mut self,
         address: &str,
@@ -174,6 +187,7 @@ impl BleInner {
         host_connected: bool,
         record: u8,
         plain: [u8; 16],
+        frame: &[u8],
     ) -> bool {
         let provided = name.trim();
         let fallback = if provided.is_empty() {
@@ -210,13 +224,18 @@ impl BleInner {
                 realtime: None,
                 settings: None,
                 bind: None,
+                realtime_seq: 0,
+                settings_seq: 0,
+                bind_seq: 0,
                 seen: Instant::now(),
                 rssi_pushed: Instant::now(),
+                last_frame: Vec::new(),
             });
             self.screen_hosts.last_mut().expect("just pushed")
         };
+        let fresh = host.last_frame.as_slice() != frame;
         let mut changed = host.host_connected != host_connected;
-        if host.rssi != rssi {
+        if fresh && host.rssi != rssi {
             let due = host.rssi_pushed.elapsed() >= Duration::from_millis(800);
             host.rssi = rssi;
             if due {
@@ -225,7 +244,16 @@ impl BleInner {
             }
         }
         host.host_connected = host_connected;
-        host.seen = Instant::now();
+        if fresh {
+            host.last_frame = frame.to_vec();
+            host.seen = Instant::now();
+            match record {
+                0x81 => host.settings_seq = host.settings_seq.wrapping_add(1),
+                0x85 => host.bind_seq = host.bind_seq.wrapping_add(1),
+                _ => host.realtime_seq = host.realtime_seq.wrapping_add(1),
+            }
+            changed = true;
+        }
         if !resolved.is_empty() && host.name != resolved {
             host.name = resolved;
             changed = true;
@@ -263,6 +291,10 @@ impl BleInner {
                 realtime: host.realtime,
                 settings: host.settings,
                 bind: host.bind,
+                silent: host.seen.elapsed(),
+                realtime_seq: host.realtime_seq,
+                settings_seq: host.settings_seq,
+                bind_seq: host.bind_seq,
             })
             .collect()
     }
@@ -440,12 +472,28 @@ mod tests {
     fn screen_host_uses_name_from_the_other_advertisement() {
         let mut inner = BleInner::default();
         assert!(!inner.remember_adv_name("AA:BB:CC:DD:EE:FF", "DispHost"));
-        inner.note_screen_adv("aa:bb:cc:dd:ee:ff", "", -25, true, 0x80, [0; 16]);
+        inner.note_screen_adv("aa:bb:cc:dd:ee:ff", "", -25, true, 0x80, [0; 16], b"frame-1");
         let hosts = inner.screen_host_views();
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].name, "DispHost");
         assert!(inner.remember_adv_name("AA-BB-CC-DD-EE-FF", "DispHost2"));
         assert_eq!(inner.screen_host_views()[0].name, "DispHost2");
+    }
+
+    #[test]
+    fn repeated_screen_frame_does_not_refresh_that_host() {
+        let mut inner = BleInner::default();
+        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-a");
+        inner.note_screen_adv("aa:bb:cc:dd:ee:02", "B", -30, false, 0x80, [2; 16], b"pkt-b");
+        let old = Instant::now() - Duration::from_secs(25);
+        inner.screen_hosts[0].seen = old;
+        let other = inner.screen_hosts[1].seen;
+        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-a");
+        assert_eq!(inner.screen_hosts[0].seen, old);
+        assert_eq!(inner.screen_hosts[1].seen, other);
+        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -18, false, 0x80, [3; 16], b"pkt-a2");
+        assert!(inner.screen_hosts[0].seen > old);
+        assert_eq!(inner.screen_hosts[1].seen, other);
     }
 
     #[test]

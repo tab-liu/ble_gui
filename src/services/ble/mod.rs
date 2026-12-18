@@ -366,6 +366,15 @@ impl BleService {
             .screen_host_views()
     }
 
+    /// 60 秒没有新的磁吸屏广播就移出列表。扫描任务停了也要做，否则只会停在红色。
+    pub fn drop_stale_screen_hosts(&self) -> bool {
+        self.inner
+            .state
+            .lock()
+            .expect("ble state lock")
+            .prune_stale_screen_hosts(state::SCREEN_HOST_STALE_AFTER)
+    }
+
     pub fn is_connecting(&self) -> bool {
         self.inner.state.lock().expect("ble state lock").phase == LinkPhase::Connecting
     }

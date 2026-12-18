@@ -108,6 +108,11 @@ impl DisplayService {
         Ok(())
     }
 
+    /// 时间戳直接写成给定值。0 表示屏幕不显示时间。
+    pub fn force_timestamp(&self, timestamp: u32) {
+        self.shared.settings.lock().expect("settings").timestamp = timestamp;
+    }
+
     pub fn set_settings(
         &self,
         year: i32,

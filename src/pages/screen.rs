@@ -1,6 +1,11 @@
 //! Display 页：听周围主机发给磁吸屏的 `0x80` / `0x81`，按主机名列出。
+//! 20 秒没再听到变黄，40 秒变红，60 秒从列表移除。
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::pages::set_app_page;
 use crate::services::ble::ScreenHostView;
@@ -8,10 +13,43 @@ use crate::services::display::screen::{Realtime, Settings};
 use crate::state::{AppContext, AppPage};
 use crate::ui::{MainWindow, ScreenHostRow};
 
+struct PulseTimers {
+    realtime: Rc<Timer>,
+    settings: Rc<Timer>,
+    bind: Rc<Timer>,
+}
+
+thread_local! {
+    static PULSE: RefCell<Option<PulseTimers>> = const { RefCell::new(None) };
+}
+
 pub fn wire(ui: &MainWindow, ctx: &AppContext) {
+    PULSE.with(|slot| {
+        *slot.borrow_mut() = Some(PulseTimers {
+            realtime: Rc::new(Timer::default()),
+            settings: Rc::new(Timer::default()),
+            bind: Rc::new(Timer::default()),
+        });
+    });
+    let age_timer = Rc::new(Timer::default());
+    let age_keep = age_timer.clone();
+    let ui_age = ui.as_weak();
+    let ctx_age = ctx.clone();
+    age_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        ctx_age.ble.drop_stale_screen_hosts();
+        let Some(ui) = ui_age.upgrade() else {
+            return;
+        };
+        if ui.get_current_page() != AppPage::Screen {
+            return;
+        }
+        refresh(&ui, &ctx_age);
+    });
+
     let ui_weak = ui.as_weak();
     let ctx_select = ctx.clone();
     ui.on_screen_select(move |address| {
+        let _hold = age_keep.clone();
         let ui = ui_weak.unwrap();
         ui.set_screen_selected(address);
         refresh(&ui, &ctx_select);
@@ -26,6 +64,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
 }
 
 pub fn refresh(ui: &MainWindow, ctx: &AppContext) {
+    ctx.ble.drop_stale_screen_hosts();
     let hosts = ctx.ble.screen_hosts();
     let selected = ui.get_screen_selected().to_string();
     let selected_live = hosts.iter().any(|host| host.address == selected);
@@ -43,6 +82,7 @@ pub fn refresh(ui: &MainWindow, ctx: &AppContext) {
             name: host.name.clone().into(),
             rssi: format!("{} dBm", host.rssi).into(),
             soc: host_soc_text(host).into(),
+            link: link_level(host.silent),
         })
         .collect();
     let empty = if !rows.is_empty() {
@@ -53,7 +93,9 @@ pub fn refresh(ui: &MainWindow, ctx: &AppContext) {
         "没有匹配的主机"
     };
     ui.set_screen_empty(empty.into());
-    ui.set_screen_hosts(ModelRc::new(VecModel::from(rows)));
+    if hosts_changed(ui, &rows) {
+        ui.set_screen_hosts(ModelRc::new(VecModel::from(rows)));
+    }
 
     match hosts.iter().find(|host| host.address == selected) {
         Some(host) => apply_detail(ui, host),
@@ -62,6 +104,7 @@ pub fn refresh(ui: &MainWindow, ctx: &AppContext) {
 }
 
 pub fn ensure_listening(ui: &MainWindow, ctx: &AppContext) {
+    // 已连接时 worker 在后台听屏幕广播，这里再开扫描会把连接拆掉。
     if !ctx.ble.is_connected() && !ctx.ble.is_connecting() && !ctx.ble.is_scanning() {
         ctx.ble.start_scan();
         if ctx.ble.ui_page() != AppPage::Screen {
@@ -77,6 +120,7 @@ fn apply_detail(ui: &MainWindow, host: &ScreenHostView) {
         let frame = Realtime::unpack(&plain);
         ui.set_screen_has_realtime(true);
         ui.set_screen_soc(frame.soc.to_string().into());
+        ui.set_screen_soc_value(i32::from(frame.soc));
         ui.set_screen_minutes(frame.charge_minutes.to_string().into());
         ui.set_screen_input_power(frame.input_power.to_string().into());
         ui.set_screen_output_power(frame.output_power.to_string().into());
@@ -90,6 +134,7 @@ fn apply_detail(ui: &MainWindow, host: &ScreenHostView) {
             }
             .into(),
         );
+        ui.set_screen_pv_online(frame.energy_line & 256 != 0);
         ui.set_screen_grid_online(frame.energy_line & 512 != 0);
         ui.set_screen_storm((frame.status >> 4) & 0x03 == 1);
         ui.set_screen_alarm(frame.status & 1 != 0);
@@ -123,12 +168,78 @@ fn apply_detail(ui: &MainWindow, host: &ScreenHostView) {
     } else {
         ui.set_screen_has_bind(false);
     }
+    note_pulses(ui, host);
 }
 
 fn clear_detail(ui: &MainWindow) {
     ui.set_screen_has_realtime(false);
     ui.set_screen_has_settings(false);
     ui.set_screen_has_bind(false);
+    ui.set_screen_pulse_host("".into());
+    ui.set_screen_realtime_lit(false);
+    ui.set_screen_settings_lit(false);
+    ui.set_screen_bind_lit(false);
+}
+
+fn note_pulses(ui: &MainWindow, host: &ScreenHostView) {
+    if ui.get_screen_pulse_host().as_str() != host.address {
+        ui.set_screen_pulse_host(host.address.clone().into());
+        ui.set_screen_realtime_seq(host.realtime_seq as i32);
+        ui.set_screen_settings_seq(host.settings_seq as i32);
+        ui.set_screen_bind_seq(host.bind_seq as i32);
+        return;
+    }
+    pulse(ui, host.realtime_seq, ui.get_screen_realtime_seq(), Pulse::Realtime);
+    pulse(ui, host.settings_seq, ui.get_screen_settings_seq(), Pulse::Settings);
+    pulse(ui, host.bind_seq, ui.get_screen_bind_seq(), Pulse::Bind);
+}
+
+#[derive(Clone, Copy)]
+enum Pulse {
+    Realtime,
+    Settings,
+    Bind,
+}
+
+fn pulse(ui: &MainWindow, seq: u32, previous: i32, kind: Pulse) {
+    let seq = seq as i32;
+    if seq == previous {
+        return;
+    }
+    let weak = ui.as_weak();
+    PULSE.with(|slot| {
+        let guard = slot.borrow();
+        let Some(timers) = guard.as_ref() else {
+            return;
+        };
+        let timer = match kind {
+            Pulse::Realtime => {
+                ui.set_screen_realtime_seq(seq);
+                ui.set_screen_realtime_lit(true);
+                timers.realtime.clone()
+            }
+            Pulse::Settings => {
+                ui.set_screen_settings_seq(seq);
+                ui.set_screen_settings_lit(true);
+                timers.settings.clone()
+            }
+            Pulse::Bind => {
+                ui.set_screen_bind_seq(seq);
+                ui.set_screen_bind_lit(true);
+                timers.bind.clone()
+            }
+        };
+        timer.start(TimerMode::SingleShot, Duration::from_millis(200), move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            match kind {
+                Pulse::Realtime => ui.set_screen_realtime_lit(false),
+                Pulse::Settings => ui.set_screen_settings_lit(false),
+                Pulse::Bind => ui.set_screen_bind_lit(false),
+            }
+        });
+    });
 }
 
 fn bind_cmd_text(cmd: u8) -> String {
@@ -136,6 +247,38 @@ fn bind_cmd_text(cmd: u8) -> String {
         1 => "绑定".into(),
         2 => "解绑".into(),
         other => format!("未知 {other}"),
+    }
+}
+
+fn hosts_changed(ui: &MainWindow, rows: &[ScreenHostRow]) -> bool {
+    let current = ui.get_screen_hosts();
+    if current.row_count() != rows.len() {
+        return true;
+    }
+    for (index, row) in rows.iter().enumerate() {
+        let Some(old) = current.row_data(index) else {
+            return true;
+        };
+        if old.address != row.address
+            || old.name != row.name
+            || old.rssi != row.rssi
+            || old.soc != row.soc
+            || old.link != row.link
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn link_level(silent: Duration) -> i32 {
+    let secs = silent.as_secs();
+    if secs >= 40 {
+        2
+    } else if secs >= 20 {
+        1
+    } else {
+        0
     }
 }
 
@@ -214,6 +357,9 @@ mod tests {
 }
 
 fn clock_text(timestamp: u32) -> String {
+    if timestamp == 0 {
+        return "关闭".into();
+    }
     chrono::DateTime::from_timestamp(i64::from(timestamp), 0)
         .map(|time| time.format("%Y-%m-%d %H:%M:%S").to_string())
         .unwrap_or_else(|| "无效".into())

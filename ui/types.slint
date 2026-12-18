@@ -63,6 +63,8 @@ export struct ScreenHostRow {
     name: string,
     rssi: string,
     soc: string,
+    // 0 正常，1 超过 20 秒，2 超过 40 秒。60 秒后从列表移除。
+    link: int,
 }
 
 export enum DialogKind {

@@ -557,7 +557,20 @@ pub async fn worker_main(
                 )
                 .await
                 {
-                    Ok(active) => session = Some(active),
+                    Ok(active) => {
+                        session = Some(active);
+                        if let Some(task) = scan_task.take() {
+                            task.abort();
+                        }
+                        // 连接前必须停扫描，否则 Windows 上 GATT 会失败。连上后再听，
+                        // Display 才能继续收到周围主机的屏幕广播。
+                        scan_task = Some(spawn_screen_listen(
+                            adapter.clone(),
+                            state.clone(),
+                            ui_refresh.clone(),
+                            known.clone(),
+                        ));
+                    }
                     Err(err) => {
                         super::link_log::link_done(&format!("连接失败：{err}"));
                         warn!(target: "ble_gui::services::ble", "Connect failed for {address}: {err}");

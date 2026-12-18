@@ -8,6 +8,7 @@ component NumRow inherits VerticalLayout {
     in property <int> maximum: 65535;
     // 0 表示沿用样式自带的 128px。时间一行要更窄，才能六个排开。
     in property <length> field-min: 0px;
+    in property <bool> enabled: true;
     in-out property <int> value;
     callback edited();
 
@@ -27,6 +28,7 @@ component NumRow inherits VerticalLayout {
         max-width: root.field-min > 0px ? root.field-min : 10000px;
         minimum: root.minimum;
         maximum: root.maximum;
+        enabled: root.enabled;
         value <=> root.value;
         edited(_) => { root.edited(); }
     }
@@ -35,6 +37,7 @@ component NumRow inherits VerticalLayout {
 component IconLamp inherits Rectangle {
     in property <string> text;
     in property <bool> on;
+    in property <bool> enabled: true;
     callback clicked();
 
     height: 32px;
@@ -42,10 +45,12 @@ component IconLamp inherits Rectangle {
     horizontal-stretch: 1;
     border-radius: 8px;
     border-width: 1px;
+    opacity: root.enabled ? 1 : 0.4;
     border-color: root.on ? Theme.accent : Theme.border;
     background: root.on ? Theme.accent : Theme.bg-window;
 
     TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
 
         Text {
@@ -59,20 +64,63 @@ component IconLamp inherits Rectangle {
     }
 }
 
+component ChargeBar inherits Rectangle {
+    in property <bool> charging;
+    in property <float> fill;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.4;
+    border-color: root.charging ? Theme.accent : Theme.border;
+    background: Theme.bg-window;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width * root.fill;
+        height: parent.height;
+        background: root.charging ? Theme.accent : Theme.bg-nav-selected;
+    }
+
+    Text {
+        text: root.charging ? "充电中" : "未充电";
+        color: root.charging ? #ffffff : Theme.text-secondary;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
 component OptionButton inherits Rectangle {
     in property <string> text;
     in property <bool> on;
+    in property <bool> enabled: true;
     callback clicked();
 
+    in property <length> button-min: 64px;
+
     height: 28px;
-    min-width: 64px;
+    min-width: root.button-min;
     horizontal-stretch: 0;
     border-radius: 6px;
     border-width: 1px;
+    opacity: root.enabled ? 1 : 0.4;
     border-color: root.on ? Theme.accent : Theme.border;
     background: root.on ? Theme.accent : Theme.bg-window;
 
     TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
 
         Text {
@@ -98,31 +146,36 @@ export component DisplayPage inherits VerticalBox {
     in-out property <int> minute;
     in-out property <int> second;
 
+    in-out property <bool> follow-now;
+    in-out property <bool> time-closed;
+    in-out property <int> soc;
+    in-out property <int> charge-status;
+    in property <float> charge-fill;
+    in-out property <int> charge-minutes;
+    in-out property <int> input-power;
+    in-out property <int> output-power;
+    in-out property <bool> storm;
+    in-out property <bool> alarm;
+    in-out property <bool> pv-online;
+    in-out property <bool> grid-online;
+    in-out property <int> money;
+    in-out property <int> outage;
+    in-out property <int> sleep-time;
+    in-out property <int> temp-unit;
+    in-out property <bool> high-power;
+    in-out property <bool> output-memory;
+    in-out property <bool> fast;
+    in-out property <bool> quiet;
+    in-out property <bool> eco;
+    in-out property <bool> backup;
+
     callback quick-pair();
     callback quick-unbind();
     callback adv-toggled(bool);
-    callback use-now();
+    callback follow-changed(bool);
+    callback close-time(bool);
     callback realtime-edited(int, int, int, int, int, int);
     callback settings-edited(int, int, int, int, int, int, int, int, int, int, int, int);
-
-    property <int> soc: 50;
-    property <int> charge-minutes: 0;
-    property <int> input-power: 0;
-    property <int> output-power: 0;
-    property <int> charge-status: 0;
-    property <bool> storm: false;
-    property <bool> alarm: false;
-    property <bool> grid-online: false;
-    property <int> money: 0;
-    property <int> outage: 0;
-    property <int> sleep-time: 5;
-    property <int> temp-unit: 1;
-    property <bool> high-power: false;
-    property <bool> output-memory: false;
-    property <bool> fast: false;
-    property <bool> quiet: false;
-    property <bool> eco: false;
-    property <bool> backup: false;
 
     function bit(on: bool, mask: int) -> int {
         on ? mask : 0
@@ -132,10 +185,19 @@ export component DisplayPage inherits VerticalBox {
         root.realtime-edited(
             root.soc,
             root.charge-minutes,
-            root.bit(root.grid-online, 512),
+            root.bit(root.pv-online, 256) + root.bit(root.grid-online, 512),
             root.input-power,
             root.output-power,
             root.bit(root.alarm, 1) + (root.charge-status * 4) + root.bit(root.storm, 16));
+    }
+
+    function edit-clock() {
+        if root.follow-now {
+            root.follow-now = false;
+            root.follow-changed(false);
+        }
+        root.time-closed = false;
+        root.emit-settings();
     }
 
     function emit-settings() {
@@ -252,17 +314,26 @@ export component DisplayPage inherits VerticalBox {
                     HorizontalLayout {
                         alignment: start;
                         spacing: 12px;
-                        NumRow { caption: "电量 %"; maximum: 100; value <=> root.soc; edited => { root.emit-realtime(); } }
-                        NumRow { caption: "使用时长（分钟）"; maximum: 65535; value <=> root.charge-minutes; edited => { root.emit-realtime(); } }
-                        NumRow { caption: "输入 W"; maximum: 9999; value <=> root.input-power; edited => { root.emit-realtime(); } }
-                        NumRow { caption: "输出 W"; maximum: 9999; value <=> root.output-power; edited => { root.emit-realtime(); } }
+                        NumRow { caption: "电量 %"; maximum: 100; enabled: root.device-connected; value <=> root.soc; edited => { root.emit-realtime(); } }
+                        NumRow { caption: "使用时长（分钟）"; maximum: 65535; enabled: root.device-connected; value <=> root.charge-minutes; edited => { root.emit-realtime(); } }
+                        NumRow { caption: "输入 W"; maximum: 9999; enabled: root.device-connected; value <=> root.input-power; edited => { root.emit-realtime(); } }
+                        NumRow { caption: "输出 W"; maximum: 9999; enabled: root.device-connected; value <=> root.output-power; edited => { root.emit-realtime(); } }
+                    }
+                    ChargeBar {
+                        enabled: root.device-connected;
+                        charging: root.charge-status == 1;
+                        fill: root.charge-fill;
+                        clicked => {
+                            root.charge-status = root.charge-status == 1 ? 0 : 1;
+                            root.emit-realtime();
+                        }
                     }
                     GridLayout {
                         spacing: 8px;
-                        IconLamp { row: 0; col: 0; text: root.charge-status == 1 ? "充电中" : "未充电"; on: root.charge-status == 1; clicked => { root.charge-status = root.charge-status == 1 ? 0 : 1; root.emit-realtime(); } }
-                        IconLamp { row: 0; col: 1; text: "电网在线"; on: root.grid-online; clicked => { root.grid-online = !root.grid-online; root.emit-realtime(); } }
-                        IconLamp { row: 0; col: 2; text: "风暴预警"; on: root.storm; clicked => { root.storm = !root.storm; root.emit-realtime(); } }
-                        IconLamp { row: 0; col: 3; text: "有告警"; on: root.alarm; clicked => { root.alarm = !root.alarm; root.emit-realtime(); } }
+                        IconLamp { row: 0; col: 0; enabled: root.device-connected; text: "PV 接入"; on: root.pv-online; clicked => { root.pv-online = !root.pv-online; root.emit-realtime(); } }
+                        IconLamp { row: 0; col: 1; enabled: root.device-connected; text: "电网在线"; on: root.grid-online; clicked => { root.grid-online = !root.grid-online; root.emit-realtime(); } }
+                        IconLamp { row: 0; col: 2; enabled: root.device-connected; text: "风暴预警"; on: root.storm; clicked => { root.storm = !root.storm; root.emit-realtime(); } }
+                        IconLamp { row: 0; col: 3; enabled: root.device-connected; text: "有告警"; on: root.alarm; clicked => { root.alarm = !root.alarm; root.emit-realtime(); } }
                     }
                 }
             }
@@ -287,51 +358,74 @@ export component DisplayPage inherits VerticalBox {
                             vertical-alignment: center;
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        ToolbarButton {
-                            text: "填当前时间";
-                            width: 108px;
-                            clicked => { root.use-now(); }
+                        OptionButton {
+                            text: "当前时间";
+                            button-min: 88px;
+                            enabled: root.device-connected;
+                            on: root.follow-now;
+                            clicked => {
+                                root.follow-now = !root.follow-now;
+                                if root.follow-now {
+                                    root.time-closed = false;
+                                }
+                                root.follow-changed(root.follow-now);
+                            }
+                        }
+                        OptionButton {
+                            text: "关闭时间";
+                            button-min: 88px;
+                            enabled: root.device-connected;
+                            on: root.time-closed;
+                            clicked => {
+                                if root.follow-now {
+                                    root.follow-now = false;
+                                    root.follow-changed(false);
+                                }
+                                root.time-closed = !root.time-closed;
+                                root.close-time(root.time-closed);
+                            }
                         }
                     }
 
                     HorizontalLayout {
                         alignment: start;
                         spacing: 8px;
-                        NumRow { caption: "年"; field-min: 132px; minimum: 2000; maximum: 2099; value <=> root.year; edited => { root.emit-settings(); } }
-                        NumRow { caption: "月"; field-min: 108px; minimum: 1; maximum: 12; value <=> root.month; edited => { root.emit-settings(); } }
-                        NumRow { caption: "日"; field-min: 108px; minimum: 1; maximum: 31; value <=> root.day; edited => { root.emit-settings(); } }
-                        NumRow { caption: "时"; field-min: 108px; maximum: 23; value <=> root.hour; edited => { root.emit-settings(); } }
-                        NumRow { caption: "分"; field-min: 108px; maximum: 59; value <=> root.minute; edited => { root.emit-settings(); } }
-                        NumRow { caption: "秒"; field-min: 108px; maximum: 59; value <=> root.second; edited => { root.emit-settings(); } }
+                        NumRow { caption: "年"; field-min: 132px; minimum: 2000; maximum: 2099; enabled: root.device-connected; value <=> root.year; edited => { root.edit-clock(); } }
+                        NumRow { caption: "月"; field-min: 108px; minimum: 1; maximum: 12; enabled: root.device-connected; value <=> root.month; edited => { root.edit-clock(); } }
+                        NumRow { caption: "日"; field-min: 108px; minimum: 1; maximum: 31; enabled: root.device-connected; value <=> root.day; edited => { root.edit-clock(); } }
+                        NumRow { caption: "时"; field-min: 108px; maximum: 23; enabled: root.device-connected; value <=> root.hour; edited => { root.edit-clock(); } }
+                        NumRow { caption: "分"; field-min: 108px; maximum: 59; enabled: root.device-connected; value <=> root.minute; edited => { root.edit-clock(); } }
+                        NumRow { caption: "秒"; field-min: 108px; maximum: 59; enabled: root.device-connected; value <=> root.second; edited => { root.edit-clock(); } }
                     }
                     HorizontalLayout {
                         alignment: start;
                         spacing: 16px;
-                        NumRow { caption: "省钱"; maximum: 1000000000; value <=> root.money; edited => { root.emit-settings(); } }
-                        NumRow { caption: "断电次数"; maximum: 255; value <=> root.outage; edited => { root.emit-settings(); } }
+                        NumRow { caption: "省钱"; maximum: 1000000000; enabled: root.device-connected; value <=> root.money; edited => { root.emit-settings(); } }
+                        NumRow { caption: "断电次数"; maximum: 255; enabled: root.device-connected; value <=> root.outage; edited => { root.emit-settings(); } }
                     }
                     HorizontalLayout {
                         alignment: start;
                         spacing: 6px;
-                        OptionButton { text: "15 秒"; on: root.sleep-time == 1; clicked => { root.sleep-time = 1; root.emit-settings(); } }
-                        OptionButton { text: "30 秒"; on: root.sleep-time == 2; clicked => { root.sleep-time = 2; root.emit-settings(); } }
-                        OptionButton { text: "1 分"; on: root.sleep-time == 3; clicked => { root.sleep-time = 3; root.emit-settings(); } }
-                        OptionButton { text: "5 分"; on: root.sleep-time == 4; clicked => { root.sleep-time = 4; root.emit-settings(); } }
-                        OptionButton { text: "常亮"; on: root.sleep-time == 5; clicked => { root.sleep-time = 5; root.emit-settings(); } }
+                        OptionButton { text: "15 秒"; enabled: root.device-connected; on: root.sleep-time == 1; clicked => { root.sleep-time = 1; root.emit-settings(); } }
+                        OptionButton { text: "30 秒"; enabled: root.device-connected; on: root.sleep-time == 2; clicked => { root.sleep-time = 2; root.emit-settings(); } }
+                        OptionButton { text: "1 分"; enabled: root.device-connected; on: root.sleep-time == 3; clicked => { root.sleep-time = 3; root.emit-settings(); } }
+                        OptionButton { text: "5 分"; enabled: root.device-connected; on: root.sleep-time == 4; clicked => { root.sleep-time = 4; root.emit-settings(); } }
+                        OptionButton { text: "常亮"; enabled: root.device-connected; on: root.sleep-time == 5; clicked => { root.sleep-time = 5; root.emit-settings(); } }
                         OptionButton {
                             text: root.temp-unit == 2 ? "℉" : "℃";
+                            enabled: root.device-connected;
                             on: true;
                             clicked => { root.temp-unit = root.temp-unit == 2 ? 1 : 2; root.emit-settings(); }
                         }
                     }
                     GridLayout {
                         spacing: 8px;
-                        IconLamp { row: 0; col: 0; text: "快充"; on: root.fast; clicked => { root.fast = !root.fast; root.emit-settings(); } }
-                        IconLamp { row: 0; col: 1; text: "静音"; on: root.quiet; clicked => { root.quiet = !root.quiet; root.emit-settings(); } }
-                        IconLamp { row: 0; col: 2; text: "ECO"; on: root.eco; clicked => { root.eco = !root.eco; root.emit-settings(); } }
-                        IconLamp { row: 1; col: 0; text: "储能备电"; on: root.backup; clicked => { root.backup = !root.backup; root.emit-settings(); } }
-                        IconLamp { row: 1; col: 1; text: "大力士"; on: root.high-power; clicked => { root.high-power = !root.high-power; root.emit-settings(); } }
-                        IconLamp { row: 1; col: 2; text: "输出记忆"; on: root.output-memory; clicked => { root.output-memory = !root.output-memory; root.emit-settings(); } }
+                        IconLamp { row: 0; col: 0; enabled: root.device-connected; text: "快充"; on: root.fast; clicked => { root.fast = !root.fast; root.emit-settings(); } }
+                        IconLamp { row: 0; col: 1; enabled: root.device-connected; text: "静音"; on: root.quiet; clicked => { root.quiet = !root.quiet; root.emit-settings(); } }
+                        IconLamp { row: 0; col: 2; enabled: root.device-connected; text: "ECO"; on: root.eco; clicked => { root.eco = !root.eco; root.emit-settings(); } }
+                        IconLamp { row: 1; col: 0; enabled: root.device-connected; text: "储能备电"; on: root.backup; clicked => { root.backup = !root.backup; root.emit-settings(); } }
+                        IconLamp { row: 1; col: 1; enabled: root.device-connected; text: "大力士"; on: root.high-power; clicked => { root.high-power = !root.high-power; root.emit-settings(); } }
+                        IconLamp { row: 1; col: 2; enabled: root.device-connected; text: "输出记忆"; on: root.output-memory; clicked => { root.output-memory = !root.output-memory; root.emit-settings(); } }
                     }
                 }
             }
