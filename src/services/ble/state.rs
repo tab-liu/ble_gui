@@ -181,7 +181,8 @@ impl BleInner {
     }
 
     /// 记下这台主机的一帧屏幕数据。`frame` 是厂商数据原文。
-    /// 和上次相同就只当缓存重读，不刷新这台主机自己的超时。
+    /// 解开成功就给对应记录加一，界面按这个次数闪点。
+    /// 和上次原文相同不刷新这台主机自己的超时。
     pub fn note_screen_adv(
         &mut self,
         address: &str,
@@ -244,29 +245,26 @@ impl BleInner {
             self.screen_hosts.last_mut().expect("just pushed")
         };
         let fresh = host.last_frame.as_slice() != frame;
-        let mut changed = host.host_connected != host_connected;
         if fresh && host.rssi != rssi {
             let due = host.rssi_pushed.elapsed() >= Duration::from_millis(800);
             host.rssi = rssi;
             if due {
                 host.rssi_pushed = Instant::now();
-                changed = true;
             }
         }
         host.host_connected = host_connected;
         if fresh {
             host.last_frame = frame.to_vec();
             host.seen = Instant::now();
-            match record {
-                0x81 => host.settings_seq = host.settings_seq.wrapping_add(1),
-                0x85 => host.bind_seq = host.bind_seq.wrapping_add(1),
-                _ => host.realtime_seq = host.realtime_seq.wrapping_add(1),
-            }
-            changed = true;
+            self.screen_last_frames.insert(frame_key, frame.to_vec());
+        }
+        match record {
+            0x81 => host.settings_seq = host.settings_seq.wrapping_add(1),
+            0x85 => host.bind_seq = host.bind_seq.wrapping_add(1),
+            _ => host.realtime_seq = host.realtime_seq.wrapping_add(1),
         }
         if !resolved.is_empty() && host.name != resolved {
             host.name = resolved;
-            changed = true;
         }
         let slot = match record {
             0x81 => &mut host.settings,
@@ -275,15 +273,8 @@ impl BleInner {
         };
         if slot.as_ref() != Some(&plain) {
             *slot = Some(plain);
-            changed = true;
         }
-        if fresh {
-            self.screen_last_frames.insert(frame_key, frame.to_vec());
-        }
-        if idx.is_none() {
-            changed = true;
-        }
-        changed
+        true
     }
 
     pub fn prune_stale_screen_hosts(&mut self, max_age: Duration) -> bool {
@@ -503,8 +494,11 @@ mod tests {
         let other = inner.screen_hosts[1].seen;
         inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-a");
         assert_eq!(inner.screen_hosts[0].seen, old);
+        assert_eq!(inner.screen_hosts[0].realtime_seq, 2);
         assert_eq!(inner.screen_hosts[1].seen, other);
+        assert_eq!(inner.screen_hosts[1].realtime_seq, 1);
         inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -18, false, 0x80, [3; 16], b"pkt-a2");
+        assert_eq!(inner.screen_hosts[0].realtime_seq, 3);
         assert!(inner.screen_hosts[0].seen > old);
         assert_eq!(inner.screen_hosts[1].seen, other);
     }
