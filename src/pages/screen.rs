@@ -17,6 +17,9 @@ struct PulseTimers {
     realtime: Rc<Timer>,
     settings: Rc<Timer>,
     bind: Rc<Timer>,
+    realtime_fresh: Rc<Timer>,
+    settings_fresh: Rc<Timer>,
+    bind_fresh: Rc<Timer>,
 }
 
 thread_local! {
@@ -29,6 +32,9 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             realtime: Rc::new(Timer::default()),
             settings: Rc::new(Timer::default()),
             bind: Rc::new(Timer::default()),
+            realtime_fresh: Rc::new(Timer::default()),
+            settings_fresh: Rc::new(Timer::default()),
+            bind_fresh: Rc::new(Timer::default()),
         });
     });
     let age_timer = Rc::new(Timer::default());
@@ -179,6 +185,9 @@ fn clear_detail(ui: &MainWindow) {
     ui.set_screen_realtime_lit(false);
     ui.set_screen_settings_lit(false);
     ui.set_screen_bind_lit(false);
+    ui.set_screen_realtime_fresh(false);
+    ui.set_screen_settings_fresh(false);
+    ui.set_screen_bind_fresh(false);
 }
 
 fn note_pulses(ui: &MainWindow, host: &ScreenHostView) {
@@ -187,11 +196,17 @@ fn note_pulses(ui: &MainWindow, host: &ScreenHostView) {
         ui.set_screen_realtime_seq(host.realtime_seq as i32);
         ui.set_screen_settings_seq(host.settings_seq as i32);
         ui.set_screen_bind_seq(host.bind_seq as i32);
+        ui.set_screen_realtime_fresh_seq(host.realtime_fresh_seq as i32);
+        ui.set_screen_settings_fresh_seq(host.settings_fresh_seq as i32);
+        ui.set_screen_bind_fresh_seq(host.bind_fresh_seq as i32);
         return;
     }
     pulse(ui, host.realtime_seq, ui.get_screen_realtime_seq(), Pulse::Realtime);
     pulse(ui, host.settings_seq, ui.get_screen_settings_seq(), Pulse::Settings);
     pulse(ui, host.bind_seq, ui.get_screen_bind_seq(), Pulse::Bind);
+    pulse(ui, host.realtime_fresh_seq, ui.get_screen_realtime_fresh_seq(), Pulse::RealtimeFresh);
+    pulse(ui, host.settings_fresh_seq, ui.get_screen_settings_fresh_seq(), Pulse::SettingsFresh);
+    pulse(ui, host.bind_fresh_seq, ui.get_screen_bind_fresh_seq(), Pulse::BindFresh);
 }
 
 #[derive(Clone, Copy)]
@@ -199,6 +214,9 @@ enum Pulse {
     Realtime,
     Settings,
     Bind,
+    RealtimeFresh,
+    SettingsFresh,
+    BindFresh,
 }
 
 fn pulse(ui: &MainWindow, seq: u32, previous: i32, kind: Pulse) {
@@ -228,6 +246,21 @@ fn pulse(ui: &MainWindow, seq: u32, previous: i32, kind: Pulse) {
                 ui.set_screen_bind_lit(true);
                 timers.bind.clone()
             }
+            Pulse::RealtimeFresh => {
+                ui.set_screen_realtime_fresh_seq(seq);
+                ui.set_screen_realtime_fresh(true);
+                timers.realtime_fresh.clone()
+            }
+            Pulse::SettingsFresh => {
+                ui.set_screen_settings_fresh_seq(seq);
+                ui.set_screen_settings_fresh(true);
+                timers.settings_fresh.clone()
+            }
+            Pulse::BindFresh => {
+                ui.set_screen_bind_fresh_seq(seq);
+                ui.set_screen_bind_fresh(true);
+                timers.bind_fresh.clone()
+            }
         };
         timer.start(TimerMode::SingleShot, Duration::from_millis(200), move || {
             let Some(ui) = weak.upgrade() else {
@@ -237,6 +270,9 @@ fn pulse(ui: &MainWindow, seq: u32, previous: i32, kind: Pulse) {
                 Pulse::Realtime => ui.set_screen_realtime_lit(false),
                 Pulse::Settings => ui.set_screen_settings_lit(false),
                 Pulse::Bind => ui.set_screen_bind_lit(false),
+                Pulse::RealtimeFresh => ui.set_screen_realtime_fresh(false),
+                Pulse::SettingsFresh => ui.set_screen_settings_fresh(false),
+                Pulse::BindFresh => ui.set_screen_bind_fresh(false),
             }
         });
     });

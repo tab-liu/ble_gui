@@ -46,6 +46,10 @@ pub struct ScreenHost {
     pub realtime_seq: u32,
     pub settings_seq: u32,
     pub bind_seq: u32,
+    /// 原文和上一帧不同时加一。界面上的蓝点看这个。
+    pub realtime_fresh_seq: u32,
+    pub settings_fresh_seq: u32,
+    pub bind_fresh_seq: u32,
     seen: Instant,
     rssi_pushed: Instant,
     /// 上一帧磁吸屏厂商数据。内容没变就不当作新的屏幕广播。
@@ -65,6 +69,9 @@ pub struct ScreenHostView {
     pub realtime_seq: u32,
     pub settings_seq: u32,
     pub bind_seq: u32,
+    pub realtime_fresh_seq: u32,
+    pub settings_fresh_seq: u32,
+    pub bind_fresh_seq: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,7 +188,8 @@ impl BleInner {
     }
 
     /// 记下这台主机的一帧屏幕数据。`frame` 是厂商数据原文。
-    /// 解开成功就给对应记录加一，界面按这个次数闪点。
+    /// 解开成功就给对应记录加一，绿点按这个次数闪。
+    /// 原文和上一帧不同时再给 fresh 序号加一，蓝点按这个次数闪。
     /// 和上次原文相同不刷新这台主机自己的超时。
     pub fn note_screen_adv(
         &mut self,
@@ -238,6 +246,9 @@ impl BleInner {
                 realtime_seq: 0,
                 settings_seq: 0,
                 bind_seq: 0,
+                realtime_fresh_seq: 0,
+                settings_fresh_seq: 0,
+                bind_fresh_seq: 0,
                 seen: Instant::now(),
                 rssi_pushed: Instant::now(),
                 last_frame: Vec::new(),
@@ -257,6 +268,11 @@ impl BleInner {
             host.last_frame = frame.to_vec();
             host.seen = Instant::now();
             self.screen_last_frames.insert(frame_key, frame.to_vec());
+            match record {
+                0x81 => host.settings_fresh_seq = host.settings_fresh_seq.wrapping_add(1),
+                0x85 => host.bind_fresh_seq = host.bind_fresh_seq.wrapping_add(1),
+                _ => host.realtime_fresh_seq = host.realtime_fresh_seq.wrapping_add(1),
+            }
         }
         match record {
             0x81 => host.settings_seq = host.settings_seq.wrapping_add(1),
@@ -299,6 +315,9 @@ impl BleInner {
                 realtime_seq: host.realtime_seq,
                 settings_seq: host.settings_seq,
                 bind_seq: host.bind_seq,
+                realtime_fresh_seq: host.realtime_fresh_seq,
+                settings_fresh_seq: host.settings_fresh_seq,
+                bind_fresh_seq: host.bind_fresh_seq,
             })
             .collect()
     }
@@ -495,10 +514,13 @@ mod tests {
         inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-a");
         assert_eq!(inner.screen_hosts[0].seen, old);
         assert_eq!(inner.screen_hosts[0].realtime_seq, 2);
+        assert_eq!(inner.screen_hosts[0].realtime_fresh_seq, 1);
         assert_eq!(inner.screen_hosts[1].seen, other);
         assert_eq!(inner.screen_hosts[1].realtime_seq, 1);
+        assert_eq!(inner.screen_hosts[1].realtime_fresh_seq, 1);
         inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -18, false, 0x80, [3; 16], b"pkt-a2");
         assert_eq!(inner.screen_hosts[0].realtime_seq, 3);
+        assert_eq!(inner.screen_hosts[0].realtime_fresh_seq, 2);
         assert!(inner.screen_hosts[0].seen > old);
         assert_eq!(inner.screen_hosts[1].seen, other);
     }

@@ -230,10 +230,16 @@ export component MainWindow inherits Window {
     in property <bool> screen-realtime-lit: false;
     in property <bool> screen-settings-lit: false;
     in property <bool> screen-bind-lit: false;
+    in property <bool> screen-realtime-fresh: false;
+    in property <bool> screen-settings-fresh: false;
+    in property <bool> screen-bind-fresh: false;
     in-out property <string> screen-pulse-host: "";
     in-out property <int> screen-realtime-seq: 0;
     in-out property <int> screen-settings-seq: 0;
     in-out property <int> screen-bind-seq: 0;
+    in-out property <int> screen-realtime-fresh-seq: 0;
+    in-out property <int> screen-settings-fresh-seq: 0;
+    in-out property <int> screen-bind-fresh-seq: 0;
     in property <string> screen-bind-cmd: "";
     in property <string> screen-bind-mac: "";
     in property <string> screen-soc: "";
@@ -676,6 +682,9 @@ export component MainWindow inherits Window {
                             realtime-lit: root.screen-realtime-lit;
                             settings-lit: root.screen-settings-lit;
                             bind-lit: root.screen-bind-lit;
+                            realtime-fresh: root.screen-realtime-fresh;
+                            settings-fresh: root.screen-settings-fresh;
+                            bind-fresh: root.screen-bind-fresh;
                             bind-cmd: root.screen-bind-cmd;
                             bind-mac: root.screen-bind-mac;
                             soc: root.screen-soc;
