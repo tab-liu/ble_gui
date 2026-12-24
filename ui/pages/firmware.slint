@@ -71,6 +71,9 @@ export component FirmwarePage inherits VerticalBox {
     in property <string> firmware-image-version;
     in-out property <string> firmware-ota-version;
     in property <string> firmware-dev-model;
+    in property <string> firmware-pack-crc-text;
+    in property <string> firmware-pack-sign-text;
+    in property <bool> firmware-pack-sign-ok;
     in property <bool> firmware-has-file;
     in property <bool> firmware-part-mismatch;
     in property <FirmwarePhase> firmware-phase;
@@ -303,6 +306,17 @@ export component FirmwarePage inherits VerticalBox {
                     }
                     CopyableInfoRow { label: "文件版本"; value: root.firmware-image-version; copy-text(t) => { root.copy-text(t); } }
                     CopyableInfoRow { label: "项目代号"; value: root.firmware-dev-model; copy-text(t) => { root.copy-text(t); } }
+                    if root.firmware-pack-crc-text != "": CopyableInfoRow {
+                        label: "尾包 CRC";
+                        value: root.firmware-pack-crc-text;
+                        copy-text(t) => { root.copy-text(t); }
+                    }
+                    if root.firmware-pack-sign-text != "": CopyableInfoRow {
+                        label: "验签";
+                        value: root.firmware-pack-sign-text;
+                        value-color: root.firmware-pack-sign-ok ? Theme.text-primary : Theme.warning;
+                        copy-text(t) => { root.copy-text(t); }
+                    }
                     CopyableInfoRow { label: "MD5"; value: root.firmware-md5; copy-text(t) => { root.copy-text(t); } }
                 }
             }

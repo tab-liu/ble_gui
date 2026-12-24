@@ -20,6 +20,7 @@ use md5::{Digest, Md5};
 pub mod header;
 pub mod http_cmd;
 pub mod lan;
+pub mod ota_pack;
 
 use header::{
     classify, part_number_wire, part_revision, same_part_family, wire_version_for_device,
@@ -129,6 +130,11 @@ pub struct FirmwareSnapshot {
     pub layout_text: String,
     pub parse_source: String,
     pub dev_model: String,
+    /// LE5010 尾包 CRC32 状态；其它类型为空。
+    pub pack_crc_text: String,
+    /// LE5010 验签尾状态；其它类型为空。
+    pub pack_sign_text: String,
+    pub pack_sign_ok: bool,
     pub ota_version_text: String,
     pub has_file: bool,
     pub phase: FirmwarePhase,
@@ -317,6 +323,19 @@ impl FirmwareService {
                 )
             };
 
+        let (pack_crc_text, pack_sign_text, pack_sign_ok) = inner
+            .selected
+            .as_ref()
+            .filter(|sel| sel.info.layout == header::HeaderLayout::Le5010)
+            .map(|sel| {
+                (
+                    ota_pack::le5010_crc_hint(&sel.bytes).to_string(),
+                    ota_pack::le5010_sign_hint(&sel.bytes).to_string(),
+                    ota_pack::has_le5010_signature(&sel.bytes),
+                )
+            })
+            .unwrap_or_else(|| (String::new(), String::new(), true));
+
         let mismatch = inner.selected.as_ref().and_then(|sel| {
             part_mismatch_message(sel.info.type_code, sel.info.version, &inner.device_software)
         });
@@ -382,6 +401,9 @@ impl FirmwareService {
             layout_text,
             parse_source,
             dev_model,
+            pack_crc_text,
+            pack_sign_text,
+            pack_sign_ok,
             ota_version_text: inner.ota_version_text.clone(),
             has_file: parse_ok,
             phase,
@@ -395,7 +417,8 @@ impl FirmwareService {
                 && version_ok
                 && device_connected
                 && !running
-                && stale.is_none(),
+                && stale.is_none()
+                && pack_sign_ok,
             can_stop: running,
             part_mismatch: (mismatch.is_some() || stale.is_some())
                 && inner.parse_error.is_none()
@@ -547,7 +570,7 @@ impl FirmwareService {
             self.fail_precheck(reason);
             return None;
         }
-        let job = {
+        let (firmware, firmware_type, version, layout) = {
             let inner = self.inner.borrow();
             let sel = inner.selected.as_ref()?;
             let mut version = parse_ota_version_text(&inner.ota_version_text).ok()?;
@@ -559,11 +582,38 @@ impl FirmwareService {
             ) {
                 version = wire_version_for_device(version, dev);
             }
-            OtaJob {
-                firmware: sel.bytes.clone(),
-                firmware_type: sel.info.type_code,
+            (
+                sel.bytes.clone(),
+                sel.info.type_code,
                 version,
+                sel.info.layout,
+            )
+        };
+        let firmware = if layout == header::HeaderLayout::Le5010 {
+            match ota_pack::prepare_le5010_image(&firmware) {
+                Ok(packed) => {
+                    if packed.len() != firmware.len() {
+                        log::warn!(
+                            target: "ble_gui::ota",
+                            "LE5010 固件已补 XMODEM 尾包 CRC32：{} → {} 字节",
+                            firmware.len(),
+                            packed.len(),
+                        );
+                    }
+                    Arc::<[u8]>::from(packed)
+                }
+                Err(reason) => {
+                    self.fail_precheck(reason);
+                    return None;
+                }
             }
+        } else {
+            firmware
+        };
+        let job = OtaJob {
+            firmware,
+            firmware_type,
+            version,
         };
         if let Ok(mut g) = self.ota.lock() {
             *g = OtaLive {

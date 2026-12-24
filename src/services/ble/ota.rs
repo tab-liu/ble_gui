@@ -43,6 +43,8 @@ const START_ATTEMPTS: u32 = 5;
 const PACKET_ATTEMPTS: u32 = 5;
 const CTRL_WAIT: Duration = Duration::from_secs(5);
 const CTRL_WAIT_IOT_START: Duration = Duration::from_secs(15);
+/// LE5010 在 EOT 后要做尾包 CRC32、写完剩余页、SHA256 和验签，5 秒容易不够。
+const CTRL_WAIT_IOT_EOT: Duration = Duration::from_secs(20);
 const DIST_POLL: Duration = Duration::from_secs(1);
 const DIST_STALL: Duration = Duration::from_secs(90);
 const ABORT_WAIT: Duration = Duration::from_secs(3);
@@ -101,6 +103,17 @@ pub fn ota_group_word(firmware_type: u8) -> u16 {
 /// type=0（ESP 与 LE5010）走设备自身升级，EOT 后不再读 720，进度只有一段。
 pub(crate) fn is_iot_self_upgrade(firmware_type: u8) -> bool {
     firmware_type == 0
+}
+
+/// `0x18` 是 XMODEM 取消字节，不是 CAN 总线。LE5010 在 EOT 时用它表示尾包 CRC32 或验签失败。
+fn xmodem_can_reason(firmware_type: u8, stage: &str) -> String {
+    if is_iot_self_upgrade(firmware_type) {
+        format!(
+            "{stage}：设备回了 XMODEM 取消字节 0x18。类型 0 没有 CAN 分发；LE5010 会在此时校验尾包 CRC32 和固件签名"
+        )
+    } else {
+        format!("{stage}：设备回了 XMODEM 取消字节 0x18")
+    }
 }
 
 /// 设备经 BLE 回的 C/ACK/NAK/CAN 是 1 字节业务包，不能在 Modbus 载荷里扫 0x43。
@@ -784,7 +797,7 @@ pub async fn run_ble_ota(
                 warn!(target: "ble_gui::ota", "OTA Start 收到 NAK，重发 ({attempt}/{START_ATTEMPTS})");
             }
             CtrlResult::Can => {
-                fail(ota, ui, "设备取消升级（CAN）");
+                fail(ota, ui, xmodem_can_reason(job.firmware_type, "OTA Start"));
                 return;
             }
             CtrlResult::Timeout => {
@@ -877,7 +890,14 @@ pub async fn run_ble_ota(
                     );
                 }
                 CtrlResult::Can => {
-                    fail(ota, ui, "设备取消升级（CAN）");
+                    fail(
+                        ota,
+                        ui,
+                        xmodem_can_reason(
+                            job.firmware_type,
+                            &format!("XMODEM 数据包 {}", packet_index + 1),
+                        ),
+                    );
                     return;
                 }
                 CtrlResult::Timeout => {}
@@ -928,7 +948,12 @@ pub async fn run_ble_ota(
         {
             continue;
         }
-        let (result, _) = wait_control(protocol, ota, XMODEM_ACK, CTRL_WAIT).await;
+        let eot_wait = if is_iot_self_upgrade(job.firmware_type) {
+            CTRL_WAIT_IOT_EOT
+        } else {
+            CTRL_WAIT
+        };
+        let (result, _) = wait_control(protocol, ota, XMODEM_ACK, eot_wait).await;
         if cancelled(ota) {
             finish_user_stop(protocol, write_tx, ota, ui, abort_phase).await;
             return;
@@ -939,7 +964,11 @@ pub async fn run_ble_ota(
                 break;
             }
             CtrlResult::Can => {
-                fail(ota, ui, "设备取消升级（CAN）");
+                fail(
+                    ota,
+                    ui,
+                    xmodem_can_reason(job.firmware_type, "蓝牙传输结束"),
+                );
                 return;
             }
             _ => {}
@@ -1081,6 +1110,10 @@ mod tests {
         assert!(!is_iot_self_upgrade(1));
         assert!(!is_iot_self_upgrade(2));
         assert!(!is_iot_self_upgrade(11));
+        let reason = xmodem_can_reason(0, "蓝牙传输结束");
+        assert!(reason.contains("0x18"));
+        assert!(reason.contains("没有 CAN 分发"));
+        assert!(!reason.contains("设备取消升级（CAN）"));
     }
 
     #[test]

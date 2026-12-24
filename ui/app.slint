@@ -121,6 +121,9 @@ export component MainWindow inherits Window {
     in-out property <string> firmware-layout-text;
     in-out property <string> firmware-parse-source;
     in-out property <string> firmware-dev-model;
+    in-out property <string> firmware-pack-crc-text;
+    in-out property <string> firmware-pack-sign-text;
+    in-out property <bool> firmware-pack-sign-ok: true;
     in-out property <bool> firmware-has-file;
     in-out property <bool> firmware-part-mismatch;
     in-out property <FirmwarePhase> firmware-phase: FirmwarePhase.idle;
@@ -542,6 +545,9 @@ export component MainWindow inherits Window {
                             firmware-image-version: root.firmware-image-version;
                             firmware-ota-version <=> root.firmware-ota-version;
                             firmware-dev-model: root.firmware-dev-model;
+                            firmware-pack-crc-text: root.firmware-pack-crc-text;
+                            firmware-pack-sign-text: root.firmware-pack-sign-text;
+                            firmware-pack-sign-ok: root.firmware-pack-sign-ok;
                             firmware-has-file: root.firmware-has-file;
                             firmware-part-mismatch: root.firmware-part-mismatch;
                             firmware-phase: root.firmware-phase;

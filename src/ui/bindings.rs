@@ -675,6 +675,9 @@ pub fn refresh_firmware(ui: &MainWindow, snap: &FirmwareSnapshot) {
     ui.set_firmware_layout_text(snap.layout_text.clone().into());
     ui.set_firmware_parse_source(snap.parse_source.clone().into());
     ui.set_firmware_dev_model(snap.dev_model.clone().into());
+    ui.set_firmware_pack_crc_text(snap.pack_crc_text.clone().into());
+    ui.set_firmware_pack_sign_text(snap.pack_sign_text.clone().into());
+    ui.set_firmware_pack_sign_ok(snap.pack_sign_ok);
     ui.set_firmware_has_file(snap.has_file);
     ui.set_firmware_part_mismatch(snap.part_mismatch);
     ui.set_firmware_phase(snap.phase);
