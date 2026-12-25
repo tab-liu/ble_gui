@@ -28,9 +28,31 @@ pub const DISPLAY_SLAVE_ID: u8 = 1;
 
 const ADV_KEY: [u8; 16] = *b"BluettiBluetooth";
 
-/// AP500 `ble_adv.h`：未连接时 `prefix` 这个 `uint16` 的值是 `0x02F0`。
-/// 小端写到包里是 `F0 02`。公司号 `0x0F06` 由系统另写成 `06 0F`，不放在这 24 字节里。
-const PREFIX_DISCONNECTED: u16 = 0x02F0;
+/// 前缀小端 `uint16`：bit15 连接，bit14/13 加密（0 无效 / 1 非加密 / 2 加密 / 3 预留），bit12~0 填 0。
+const PREFIX_CONNECT: u16 = 0x8000;
+const PREFIX_ENCRYPT_NONE: u16 = 1;
+const PREFIX_ENCRYPT_AES: u16 = 2;
+
+pub fn pack_prefix(connected: bool, encrypted: bool) -> u16 {
+    let encrypt = if encrypted {
+        PREFIX_ENCRYPT_AES
+    } else {
+        PREFIX_ENCRYPT_NONE
+    };
+    let mut prefix = encrypt << 13;
+    if connected {
+        prefix |= PREFIX_CONNECT;
+    }
+    prefix
+}
+
+pub fn prefix_connected(prefix: u16) -> bool {
+    prefix & PREFIX_CONNECT != 0
+}
+
+pub fn prefix_encrypt(prefix: u16) -> u16 {
+    (prefix >> 13) & 0x3
+}
 
 /// 小端 6 字节（广播地址的 addr[0] 在前）格式化成常见的 `AA:BB:CC:DD:EE:FF`。
 pub fn format_mac(le: &[u8; 6]) -> String {
@@ -89,7 +111,7 @@ pub fn pack_mfg_data_with_nonce(record_type: u8, plain: &[u8; 16], nonce: [u8; 2
     let cipher = aes_ctr(&ADV_KEY, nonce, plain);
     let mut out = [0u8; 24];
     // ble_mfg_header_t：prefix、device_id、record_type、nonce、key_0，再加 16 字节密文。
-    out[0..2].copy_from_slice(&PREFIX_DISCONNECTED.to_le_bytes());
+    out[0..2].copy_from_slice(&pack_prefix(false, true).to_le_bytes());
     out[4] = record_type;
     out[5] = nonce[0];
     out[6] = nonce[1];
@@ -119,10 +141,11 @@ pub fn connected_pair_registers(mac_le: &[u8; 6]) -> Vec<u16> {
     regs
 }
 
-/// 从一次厂商广播里解开一帧 `0x80` 或 `0x81`。
+/// 从一次厂商广播里解开一帧 `0x80`、`0x81` 或 `0x85`。
 ///
 /// `company` 是协议栈拆出来的公司号。有的平台把 `06 0F` 留在 `data` 开头，两种都认。
-/// 前缀基值必须是 `0x02F0`，类型是实时、设置或快速配对，密钥首字节必须是 `B`。
+/// 前缀不参与过滤。解析时看 bit15 连接、bit14/13 加密；bit12~0 忽略。
+/// 类型须是实时、设置或快速配对，密钥首字节须是 `B`。
 pub struct OpenedScreen {
     pub record: u8,
     pub plain: [u8; 16],
@@ -136,9 +159,6 @@ pub fn open_screen_mfg(company: u16, data: &[u8]) -> Option<OpenedScreen> {
     }
     let payload = &payload[..24];
     let prefix = u16::from_le_bytes([payload[0], payload[1]]);
-    if (prefix & !0x8000) != PREFIX_DISCONNECTED {
-        return None;
-    }
     let record = payload[4];
     if record != RECORD_REALTIME && record != RECORD_SETTINGS && record != RECORD_BIND {
         return None;
@@ -147,11 +167,17 @@ pub fn open_screen_mfg(company: u16, data: &[u8]) -> Option<OpenedScreen> {
         return None;
     }
     let nonce = [payload[5], payload[6]];
-    let cipher: [u8; 16] = payload[8..24].try_into().ok()?;
+    let body: [u8; 16] = payload[8..24].try_into().ok()?;
+    // bit14/13=1 为明文；2 为加密。0/3 以及旧设备乱填的前缀，仍按加密解开，避免把现网主机丢掉。
+    let plain = if prefix_encrypt(prefix) == PREFIX_ENCRYPT_NONE {
+        body
+    } else {
+        aes_ctr(&ADV_KEY, nonce, &body)
+    };
     Some(OpenedScreen {
         record,
-        plain: aes_ctr(&ADV_KEY, nonce, &cipher),
-        host_connected: (prefix & 0x8000) != 0,
+        plain,
+        host_connected: prefix_connected(prefix),
     })
 }
 
@@ -206,7 +232,12 @@ mod tests {
         let nonce = [0xAB, 0xCD];
         let packed = pack_mfg_data_with_nonce(RECORD_REALTIME, &plain, nonce);
         assert_eq!(packed.len(), 24);
-        assert_eq!(packed[0..2], PREFIX_DISCONNECTED.to_le_bytes());
+        assert_eq!(packed[0..2], pack_prefix(false, true).to_le_bytes());
+        assert_eq!(pack_prefix(false, true), 0x4000);
+        assert_eq!(pack_prefix(true, true), 0xC000);
+        assert_eq!(prefix_encrypt(0x4000), 2);
+        assert!(!prefix_connected(0x4000));
+        assert!(prefix_connected(0xC000));
         assert_eq!(packed[4], RECORD_REALTIME);
         assert_eq!(packed[5], 0xAB);
         assert_eq!(packed[6], 0xCD);
@@ -221,6 +252,29 @@ mod tests {
         with_company[0..2].copy_from_slice(&COMPANY_ID.to_le_bytes());
         with_company[2..].copy_from_slice(&packed);
         assert_eq!(open_screen_mfg(0, &with_company).unwrap().plain, plain);
+
+        let mut connected = packed;
+        connected[0..2].copy_from_slice(&pack_prefix(true, true).to_le_bytes());
+        assert!(open_screen_mfg(COMPANY_ID, &connected).unwrap().host_connected);
+
+        let mut plain_frame = packed;
+        plain_frame[0..2].copy_from_slice(&pack_prefix(false, false).to_le_bytes());
+        plain_frame[8..].copy_from_slice(&plain);
+        assert_eq!(open_screen_mfg(COMPANY_ID, &plain_frame).unwrap().plain, plain);
+
+        let mut legacy = packed;
+        legacy[0] = 0xF0;
+        legacy[1] = 0x02;
+        let opened = open_screen_mfg(COMPANY_ID, &legacy).unwrap();
+        assert_eq!(opened.plain, plain);
+        assert!(!opened.host_connected);
+
+        let mut wrong_prefix = packed;
+        wrong_prefix[0] = 0x11;
+        wrong_prefix[1] = 0x00;
+        let opened = open_screen_mfg(COMPANY_ID, &wrong_prefix).unwrap();
+        assert_eq!(opened.plain, plain);
+        assert!(!opened.host_connected);
     }
 
     #[test]

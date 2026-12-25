@@ -27,7 +27,11 @@ void frame_pack(uint8_t out[FRAME_ADV_LEN], uint8_t record_type,
                 const uint8_t plain[FRAME_PLAIN_LEN], bool phone_connected)
 {
     uint16_t nonce = (uint16_t)(esp_random() & 0xFFFF);
-    uint16_t prefix = phone_connected ? 0x82F0 : 0x02F0;
+    /* bit15 连接，bit14/13=2 加密，bit12~0 填 0。未连接 0x4000，已连接 0xC000。 */
+    uint16_t prefix = (uint16_t)(2u << 13);
+    if (phone_connected) {
+        prefix |= 0x8000;
+    }
     uint8_t nonce_be[2] = {(uint8_t)(nonce >> 8), (uint8_t)nonce};
 
     out[0] = 0x02;

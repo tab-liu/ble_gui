@@ -3,7 +3,7 @@
 //! 识别来源：
 //! - 广播 Service UUID `0xFF00`
 //! - Manufacturer Data magic `BLBLUETTF` / `BLBLUETTI`（默认识别包）
-//! - Manufacturer Data Company ID `0x0F06` + prefix `0x02F0` / `0x82F0`（加密 LCD 广播）
+//! - Manufacturer Data Company ID `0x0F06` + 前缀 bit14/13 加密标志（LCD 广播）
 //!
 //! Scan Response 中的本地名只用于**显示**，不参与是否为目标设备的判定。
 
@@ -21,11 +21,12 @@ const MFG_MAGIC_BLBLUETTF: &[u8] = b"BLBLUETTF";
 /// 扩展广播 Manufacturer Data（`BLE_CONFIG_EXTENDED_ADV`）
 const MFG_MAGIC_BLBLUETTI: &[u8] = b"BLBLUETTI";
 
-/// 加密 LCD 广播 prefix 基值（ble_adv.h）；bit15=`0x8000` 表示已连接。
-const MFG_PREFIX_BASE: u16 = 0x02F0;
+/// LCD 广播前缀：bit15 已连接；bit14/13 为 1 非加密、2 加密；bit12~0 预留。
 const MFG_PREFIX_CONNECTED_BIT: u16 = 0x8000;
-const MFG_PREFIX_DISCONNECTED: u16 = MFG_PREFIX_BASE;
-const MFG_PREFIX_CONNECTED: u16 = MFG_PREFIX_BASE | MFG_PREFIX_CONNECTED_BIT;
+const MFG_PREFIX_ENCRYPT_SHIFT: u16 = 13;
+const MFG_PREFIX_ENCRYPT_MASK: u16 = 0x3;
+/// 旧 AP500 把保留位填成了 `0x02F0`，扫描仍认。
+const MFG_PREFIX_LEGACY_BASE: u16 = 0x02F0;
 
 /// 从广播推断的对端连接占用提示（非通用 BLE Flags，而是 BLUETTI 厂商字段）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,15 +44,18 @@ pub fn matches_ff00(uuid: &Uuid) -> bool {
 }
 
 fn poweroak_prefix_hint(prefix: u16) -> AdvLinkHint {
-    if prefix == MFG_PREFIX_CONNECTED {
-        return AdvLinkHint::Occupied;
+    let encrypt = (prefix >> MFG_PREFIX_ENCRYPT_SHIFT) & MFG_PREFIX_ENCRYPT_MASK;
+    let connected = prefix & MFG_PREFIX_CONNECTED_BIT != 0;
+    if encrypt == 1 || encrypt == 2 {
+        return if connected {
+            AdvLinkHint::Occupied
+        } else {
+            AdvLinkHint::Available
+        };
     }
-    if prefix == MFG_PREFIX_DISCONNECTED {
-        return AdvLinkHint::Available;
-    }
-    // 兼容同基值上其它标志位组合。
-    if (prefix & !MFG_PREFIX_CONNECTED_BIT) == MFG_PREFIX_BASE {
-        return if prefix & MFG_PREFIX_CONNECTED_BIT != 0 {
+    // 旧固件前缀 `0x02F0` / `0x82F0`，加密位是 0。
+    if (prefix & !MFG_PREFIX_CONNECTED_BIT) == MFG_PREFIX_LEGACY_BASE {
+        return if connected {
             AdvLinkHint::Occupied
         } else {
             AdvLinkHint::Available
@@ -154,18 +158,23 @@ mod tests {
 
     #[test]
     fn magic_poweroak_encrypted() {
-        let mut data = vec![0x06, 0x0F, 0xF0, 0x02, 0x80];
+        let mut data = vec![0x06, 0x0F, 0x00, 0x40, 0x80];
+        assert!(is_target_manufacturer_data(&data));
+        data[2] = 0x00;
+        data[3] = 0xC0;
         assert!(is_target_manufacturer_data(&data));
         data[2] = 0xF0;
-        data[3] = 0x82;
+        data[3] = 0x02;
         assert!(is_target_manufacturer_data(&data));
         assert!(!is_target_manufacturer_data(&[0x06, 0x0F, 0x00, 0x00]));
     }
 
     #[test]
     fn poweroak_prefix_connected_bit() {
-        assert_eq!(poweroak_prefix_hint(MFG_PREFIX_DISCONNECTED), AdvLinkHint::Available);
-        assert_eq!(poweroak_prefix_hint(MFG_PREFIX_CONNECTED), AdvLinkHint::Occupied);
+        assert_eq!(poweroak_prefix_hint(0x4000), AdvLinkHint::Available);
+        assert_eq!(poweroak_prefix_hint(0xC000), AdvLinkHint::Occupied);
+        assert_eq!(poweroak_prefix_hint(0x02F0), AdvLinkHint::Available);
+        assert_eq!(poweroak_prefix_hint(0x82F0), AdvLinkHint::Occupied);
         assert_eq!(poweroak_prefix_hint(0x1234), AdvLinkHint::Unknown);
     }
 }
