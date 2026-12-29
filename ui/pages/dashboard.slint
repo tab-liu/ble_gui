@@ -53,6 +53,9 @@ export component DashboardPage inherits VerticalBox {
     callback ac-output-toggle();
     callback dc-output-toggle();
     callback copy-text(string);
+    callback open-fault-page();
+    in property <bool> dashboard-fault-valid;
+    in property <string> dashboard-fault-summary;
 
     spacing: 16px;
     vertical-stretch: 1;
@@ -270,6 +273,48 @@ export component DashboardPage inherits VerticalBox {
         spacing: 16px;
         vertical-stretch: 1;
         alignment: start;
+
+        Rectangle {
+            vertical-stretch: 0;
+            horizontal-stretch: 1;
+            border-radius: 12px;
+            background: Theme.bg-panel;
+            border-width: 1px;
+            border-color: Theme.border;
+            min-height: 48px;
+
+            TouchArea {
+                clicked => { root.open-fault-page(); }
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+
+                Text {
+                    text: "故障告警";
+                    color: Theme.text-primary;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.dashboard-fault-valid ? root.dashboard-fault-summary : "正在读取…";
+                    color: Theme.text-secondary;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: "查看";
+                    color: Theme.accent;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+            }
+        }
 
         DeviceInfoCard {
             identity-ready: root.dashboard-identity-ready;

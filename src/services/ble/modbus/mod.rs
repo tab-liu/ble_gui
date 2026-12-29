@@ -14,6 +14,7 @@
 mod dashboard;
 mod device_config_builtin;
 mod device_info;
+mod fault;
 mod query;
 mod rtu;
 mod sub_devices;
@@ -31,6 +32,11 @@ pub use dashboard::{
     merge_control_states, parse_dashboard_soc_and_power, DEFAULT_SLAVE_ID, MODBUS_TIMEOUT_MS,
     POLL_INTERVAL_MS, REG_AC_OUTPUT, REG_DC_OUTPUT, REG_POWER_COUNT, REG_POWER_START, REG_SOC,
     REG_SOC_COUNT,
+};
+pub use fault::{
+    parse_current, parse_history_block, ActiveFault, FaultLive, HistoryRecord, LOG_PAGE_SIZE,
+    REG_FAULT_COUNT, REG_FAULT_START, REG_LOG_COUNT, REG_LOG_PAGE, REG_LOG_START, REG_WARN_COUNT,
+    REG_WARN_START,
 };
 pub use device_info::{
     format_regs_hex, parse_ascii_regs, parse_device_info, parse_iot_identity, parse_iot_software_ver,

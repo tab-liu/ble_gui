@@ -35,6 +35,8 @@ pub enum PollForeground {
     },
     /// 外部设备页：写 21000=1 取组网配件列表。
     ExternalDevices,
+    /// 故障告警页：当前故障/告警 + 历史日志。
+    FaultAlarm,
 }
 
 /// 单个查询/配置项在轮询层的描述（与 Slint 模型解耦）。
@@ -144,6 +146,7 @@ pub fn describe_poll_foreground(f: &PollForeground) -> String {
             describe_items(kind, *group_index, *slave_id, items)
         }
         PollForeground::ExternalDevices => "外部设备 · 21000 组网列表".into(),
+        PollForeground::FaultAlarm => "故障告警 · 当前故障 + 历史日志".into(),
     }
 }
 

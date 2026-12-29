@@ -9,6 +9,7 @@ pub mod dashboard;
 pub mod device_config;
 pub mod display;
 pub mod external;
+pub mod fault;
 pub mod screen;
 pub mod firmware_upgrade;
 pub mod modbus_query;
@@ -35,6 +36,7 @@ pub fn set_app_page(ui: &MainWindow, ctx: &AppContext, page: AppPage) {
             device_config::refresh_builtin_availability(ui, ctx);
         }
         AppPage::External => bindings::refresh_external_devices(ui, &ctx.modbus),
+        AppPage::Fault => bindings::refresh_fault_page(ui, &ctx.modbus),
         AppPage::Firmware => bindings::refresh_firmware_from_session(ui, ctx),
         AppPage::Display => display::refresh(ui, &ctx.display),
         AppPage::Screen => screen::ensure_listening(ui, ctx),
@@ -48,6 +50,7 @@ pub fn wire_all(ui: &MainWindow, ctx: &AppContext) {
     modbus_query::wire(ui, ctx);
     device_config::wire(ui, ctx);
     external::wire(ui, ctx);
+    fault::wire(ui, ctx);
     firmware_upgrade::wire(ui, ctx);
     display::wire(ui, ctx);
     screen::wire(ui, ctx);

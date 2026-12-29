@@ -11,13 +11,16 @@ use log::warn;
 
 use crate::services::ble::modbus::rssi_quality_text;
 use crate::services::ble::modbus::sn_type_name;
+use crate::services::ble::modbus::FaultLive;
 use crate::services::ble::{BleScanEntry, BleSnapshot, ScanLinkHint};
 use crate::services::ble_favorites::{self, FavoriteDevice};
 use crate::services::firmware::FirmwareSnapshot;
 use crate::services::modbus::{DashboardData, ModbusReadMode, SubDevice};
 use crate::services::poll_sync::sync_poll_policy;
 use crate::state::AppContext;
-use crate::ui::{BleFavoriteDevice, BleScanDevice, MainWindow, SubDeviceInfo};
+use crate::ui::{
+    BleFavoriteDevice, BleScanDevice, FaultHistoryItem, FaultItem, MainWindow, SubDeviceInfo,
+};
 
 const DEFAULT_RSSI_MIN: i32 = -70;
 
@@ -393,6 +396,9 @@ pub fn refresh_all(ui: &MainWindow, ctx: &AppContext) {
     if page == crate::services::ble::AppPage::External {
         refresh_external_devices(ui, &ctx.modbus);
     }
+    if page == crate::services::ble::AppPage::Fault {
+        refresh_fault_page(ui, &ctx.modbus);
+    }
     if page == crate::services::ble::AppPage::DeviceConfig {
         crate::pages::device_config::refresh_builtin_availability(ui, ctx);
     }
@@ -439,13 +445,6 @@ pub fn refresh_modbus_dashboard_from_live(
     ui: &MainWindow,
     live: &crate::services::modbus::SharedModbusLive,
 ) {
-    let snap = live.lock().ok();
-    let (dash, busy) = snap
-        .as_ref()
-        .map(|l| (l.dashboard.clone(), l.output_busy))
-        .unwrap_or_default();
-    refresh_dashboard(ui, &dash, busy);
-
     let empty = || "—".to_string();
     let or_dash = |s: &str| {
         if s.trim().is_empty() {
@@ -455,7 +454,11 @@ pub fn refresh_modbus_dashboard_from_live(
         }
     };
 
+    // 先拷出快照再放锁：后面刷故障页还会再锁同一把 Mutex，持锁重入会死锁。
     let (
+        dash,
+        busy,
+        fault,
         identity_ready,
         device_type,
         device_sn,
@@ -471,8 +474,9 @@ pub fn refresh_modbus_dashboard_from_live(
         wifi_password,
         rssi_text,
         sta_ip,
-    ) = snap
-        .as_ref()
+    ) = live
+        .lock()
+        .ok()
         .map(|l| {
             let rssi_text = if l.wifi_sta && l.sta_rssi != 0 {
                 format!("{} dBm（{}）", l.sta_rssi, rssi_quality_text(l.sta_rssi))
@@ -480,6 +484,9 @@ pub fn refresh_modbus_dashboard_from_live(
                 empty()
             };
             (
+                l.dashboard.clone(),
+                l.output_busy,
+                l.fault.clone(),
                 l.identity_loaded || l.device_info_loaded,
                 or_dash(&l.device_type),
                 or_dash(&l.device_sn),
@@ -499,6 +506,9 @@ pub fn refresh_modbus_dashboard_from_live(
         })
         .unwrap_or_else(|| {
             (
+                Default::default(),
+                false,
+                FaultLive::default(),
                 false,
                 empty(),
                 empty(),
@@ -516,6 +526,9 @@ pub fn refresh_modbus_dashboard_from_live(
                 empty(),
             )
         });
+
+    refresh_dashboard(ui, &dash, busy);
+    apply_fault_live(ui, &fault);
 
     ui.set_dashboard_identity_ready(identity_ready);
     ui.set_dashboard_device_type(device_type.into());
@@ -567,6 +580,94 @@ pub fn refresh_external_devices_from_live(
         ui.set_external_devices(ModelRc::new(VecModel::from(
             devices.iter().map(sub_device_to_ui).collect::<Vec<_>>(),
         )));
+    }
+}
+
+pub fn refresh_fault_page(ui: &MainWindow, modbus: &crate::services::modbus::ModbusService) {
+    refresh_fault_from_live(ui, &modbus.shared_live());
+}
+
+pub fn refresh_fault_from_live(
+    ui: &MainWindow,
+    live: &crate::services::modbus::SharedModbusLive,
+) {
+    let fault = live
+        .lock()
+        .ok()
+        .map(|l| l.fault.clone())
+        .unwrap_or_default();
+    apply_fault_live(ui, &fault);
+}
+
+fn apply_fault_live(ui: &MainWindow, fault: &FaultLive) {
+    let faults = fault.active_faults();
+    let warns = fault.active_warnings();
+    let summary = fault_summary_text(fault.current_valid, faults.len(), warns.len());
+
+    ui.set_fault_current_valid(fault.current_valid);
+    ui.set_fault_items(ModelRc::new(VecModel::from(
+        faults
+            .iter()
+            .map(|item| FaultItem {
+                code: item.code.clone().into(),
+                name: item.name.clone().into(),
+                warning: item.warning,
+            })
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_warn_items(ModelRc::new(VecModel::from(
+        warns
+            .iter()
+            .map(|item| FaultItem {
+                code: item.code.clone().into(),
+                name: item.name.clone().into(),
+                warning: item.warning,
+            })
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_fault_raw_text(if fault.current_valid {
+        fault.raw_fault_text().into()
+    } else {
+        "".into()
+    });
+    ui.set_warn_raw_text(if fault.current_valid {
+        fault.raw_warn_text().into()
+    } else {
+        "".into()
+    });
+    ui.set_fault_history_valid(fault.history_valid);
+    ui.set_fault_history_items(ModelRc::new(VecModel::from(
+        fault
+            .history
+            .iter()
+            .map(|item| FaultHistoryItem {
+                time_text: item.time_text.clone().into(),
+                state_text: if item.happened {
+                    "发生".into()
+                } else {
+                    "消失".into()
+                },
+                seq_text: item.seq_text.clone().into(),
+                detail: item.detail.clone().into(),
+                happened: item.happened,
+            })
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_fault_history_page(fault.history_page as i32);
+    ui.set_fault_history_total_pages(fault.history_total_pages as i32);
+    ui.set_fault_summary_text(summary.clone().into());
+    ui.set_dashboard_fault_valid(fault.current_valid);
+    ui.set_dashboard_fault_summary(summary.into());
+}
+
+fn fault_summary_text(valid: bool, fault_count: usize, warn_count: usize) -> String {
+    if !valid {
+        return "正在读取…".into();
+    }
+    if fault_count == 0 && warn_count == 0 {
+        "当前无故障、无告警".into()
+    } else {
+        format!("故障 {fault_count} 条 · 告警 {warn_count} 条")
     }
 }
 

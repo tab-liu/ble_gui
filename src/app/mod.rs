@@ -26,7 +26,10 @@ use crate::services::ble::ensure_dashboard_poll_if_idle;
 use crate::services::poll_sync::sync_poll_policy;
 use crate::state::{AppContext, AppPage};
 use crate::ui::MainWindow;
-use crate::ui::bindings::{self, refresh_all, refresh_ble, refresh_external_devices_from_live, refresh_firmware_from_session, refresh_modbus_dashboard_from_live};
+use crate::ui::bindings::{
+    self, refresh_all, refresh_ble, refresh_external_devices_from_live, refresh_fault_from_live,
+    refresh_firmware_from_session, refresh_modbus_dashboard_from_live,
+};
 
 thread_local! {
     /// worker 钩子要 `Send`，而 [`AppContext`] 留在 UI 线程。事件回到事件循环后走这里。
@@ -67,7 +70,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
     ctx.bind_modbus_tabs(&ui);
     ctx.theme.apply(&ui);
     refresh_all(&ui, &ctx);
-
     pages::wire_all(&ui, &ctx);
 
     // 侧栏主题快捷切换（设置页已移除，主题只保留这一处入口）。
@@ -164,6 +166,9 @@ fn on_worker_event(
             AppPage::External => {
                 refresh_external_devices_from_live(ui, &ctx.modbus.shared_live());
             }
+            AppPage::Fault => {
+                refresh_fault_from_live(ui, &ctx.modbus.shared_live());
+            }
             AppPage::DeviceConfig => device_config::refresh_builtin_availability(ui, ctx),
             _ => {}
         }
@@ -171,6 +176,7 @@ fn on_worker_event(
     } else if edge {
         refresh_modbus_dashboard_from_live(ui, &ctx.modbus.shared_live());
         refresh_external_devices_from_live(ui, &ctx.modbus.shared_live());
+        refresh_fault_from_live(ui, &ctx.modbus.shared_live());
         device_config::refresh_builtin_availability(ui, ctx);
         apply_poll_results_if_new(ui, ctx, query_gen_applied);
     }

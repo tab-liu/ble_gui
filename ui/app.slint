@@ -12,6 +12,8 @@ import {
     WifiSavedNetwork,
     WifiScanAp,
     SubDeviceInfo,
+    FaultItem,
+    FaultHistoryItem,
     FirmwarePhase,
     AppPage,
     DialogKind,
@@ -31,6 +33,7 @@ import { ExternalPage } from "pages/external.slint";
 import { FirmwarePage } from "pages/firmware.slint";
 import { DisplayPage } from "pages/display.slint";
 import { ScreenPage } from "pages/screen.slint";
+import { FaultPage } from "pages/fault.slint";
 import { ModbusDndApi } from "components/modbus_dnd.slint";
 
 export {
@@ -45,6 +48,8 @@ export {
     WifiSavedNetwork,
     WifiScanAp,
     SubDeviceInfo,
+    FaultItem,
+    FaultHistoryItem,
     Theme,
     Palette,
     ModbusDndApi,
@@ -98,6 +103,18 @@ export component MainWindow inherits Window {
     in-out property <string> dashboard-sta-ip;
     in-out property <[SubDeviceInfo]> external-devices;
     in-out property <bool> external-devices-valid;
+    in-out property <bool> dashboard-fault-valid;
+    in-out property <string> dashboard-fault-summary;
+    in-out property <bool> fault-current-valid;
+    in-out property <[FaultItem]> fault-items;
+    in-out property <[FaultItem]> warn-items;
+    in-out property <string> fault-raw-text;
+    in-out property <string> warn-raw-text;
+    in-out property <bool> fault-history-valid;
+    in-out property <[FaultHistoryItem]> fault-history-items;
+    in-out property <int> fault-history-page: 0;
+    in-out property <int> fault-history-total-pages: 0;
+    in-out property <string> fault-summary-text;
 
     in-out property <[ModbusTab]> modbus-tabs;
     in-out property <int> active-modbus-tab: 0;
@@ -278,6 +295,9 @@ export component MainWindow inherits Window {
     callback ac-output-toggle();
     callback dc-output-toggle();
     callback copy-text(string);
+    callback open-fault-page();
+    callback fault-history-prev();
+    callback fault-history-next();
     callback add-modbus-tab-request();
     callback remove-modbus-tab(int);
     callback switch-modbus-tab(int);
@@ -459,6 +479,11 @@ export component MainWindow inherits Window {
                             copy-text(text) => {
                                 root.copy-text(text);
                             }
+                            dashboard-fault-valid: root.dashboard-fault-valid;
+                            dashboard-fault-summary: root.dashboard-fault-summary;
+                            open-fault-page => {
+                                root.open-fault-page();
+                            }
                         }
 
                         if root.current-page == AppPage.modbus: ModbusPage {
@@ -628,6 +653,22 @@ export component MainWindow inherits Window {
                             copy-text(text) => {
                                 root.copy-text(text);
                             }
+                        }
+
+                        if root.current-page == AppPage.fault: FaultPage {
+                            device-connected: root.device-connected;
+                            fault-current-valid: root.fault-current-valid;
+                            fault-items: root.fault-items;
+                            warn-items: root.warn-items;
+                            fault-raw-text: root.fault-raw-text;
+                            warn-raw-text: root.warn-raw-text;
+                            fault-history-valid: root.fault-history-valid;
+                            fault-history-items: root.fault-history-items;
+                            fault-history-page: root.fault-history-page;
+                            fault-history-total-pages: root.fault-history-total-pages;
+                            fault-summary-text: root.fault-summary-text;
+                            fault-history-prev => { root.fault-history-prev(); }
+                            fault-history-next => { root.fault-history-next(); }
                         }
 
                         if root.current-page == AppPage.display: DisplayPage {

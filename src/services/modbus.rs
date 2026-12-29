@@ -176,6 +176,8 @@ pub struct ModbusLive {
     /// 21000 段主动上报的组网设备（含本机）。
     pub sub_devices: Vec<SubDevice>,
     pub sub_devices_valid: bool,
+    /// 主控当前故障 / 告警与历史日志。
+    pub fault: crate::services::ble::modbus::FaultLive,
 }
 
 impl ModbusLive {

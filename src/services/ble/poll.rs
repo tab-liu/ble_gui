@@ -18,14 +18,15 @@ use super::modbus::{
     is_fc10_write_ack, merge_control_states, parse_ascii_regs, parse_dashboard_soc_and_power,
     parse_device_info, parse_iot_identity, parse_iot_software_ver, parse_iot_type,
     parse_link_status_regs, parse_read_holding, parse_sta_ipv4_regs, parse_sta_rssi,
-    parse_tlv_response_packet, parse_tlv_read_units, parse_whole_device, describe_tlv_units,
-    format_regs_hex, tlv_register_values, TlReadSpec, TlvPacketCollector, DEFAULT_SLAVE_ID,
-    IOT_CLOUD_DNS_REGISTER, IOT_CLOUD_DNS_REGISTER_COUNT, MODBUS_TIMEOUT_MS, REG_21000,
-    REG_AC_OUTPUT, REG_DEVICE_INFO_COUNT, REG_DEVICE_INFO_START, REG_IOT_IDENTITY_COUNT,
-    REG_IOT_INFO_COUNT, REG_IOT_INFO_START, REG_IOT_STATUS, REG_LINK_STATUS,
-    REG_LINK_STATUS_BLOCK_COUNT, REG_POWER_COUNT, REG_POWER_START, REG_SOC, REG_SOC_COUNT,
-    REG_STA_RSSI, REG_WHOLE_DEVICE_COUNT, REG_WHOLE_DEVICE_START, REG_WIFI_SSID_NOW,
-    REG_WIFI_SSID_NOW_COUNT, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT,
+    parse_current, parse_history_block, parse_tlv_response_packet, parse_tlv_read_units,
+    parse_whole_device, describe_tlv_units, format_regs_hex, tlv_register_values, TlReadSpec,
+    TlvPacketCollector, DEFAULT_SLAVE_ID, IOT_CLOUD_DNS_REGISTER, IOT_CLOUD_DNS_REGISTER_COUNT,
+    MODBUS_TIMEOUT_MS, REG_21000, REG_AC_OUTPUT, REG_DEVICE_INFO_COUNT, REG_DEVICE_INFO_START,
+    REG_FAULT_COUNT, REG_FAULT_START, REG_IOT_IDENTITY_COUNT, REG_IOT_INFO_COUNT, REG_IOT_INFO_START,
+    REG_IOT_STATUS, REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT, REG_LOG_COUNT, REG_LOG_PAGE,
+    REG_LOG_START, REG_POWER_COUNT, REG_POWER_START, REG_SOC, REG_SOC_COUNT, REG_STA_RSSI,
+    REG_WARN_COUNT, REG_WARN_START, REG_WHOLE_DEVICE_COUNT, REG_WHOLE_DEVICE_START,
+    REG_WIFI_SSID_NOW, REG_WIFI_SSID_NOW_COUNT, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT,
 };
 
 /// TLV：还没有数据包时使用。写 21000 的确认是立刻回的，数据帧要晚一拍，
@@ -685,6 +686,7 @@ pub async fn poll_dashboard(
         None,
     )
     .await;
+    poll_fault_current_locked(protocol, write_tx, live, slave_id, false).await;
 
     {
         let mut inner = live.lock().expect("modbus live lock");
@@ -760,6 +762,9 @@ async fn poll_dashboard_tlv(
         }
     };
     let ok = finish_dashboard_tlv(live, slave_id, &results, !split);
+    if ok {
+        poll_fault_current_locked(protocol, write_tx, live, slave_id, true).await;
+    }
     super::link_log::link_mark(&format!(
         "主页 TLV 查询返回 ok={ok} 耗时{}ms 单元={}",
         tlv_started.elapsed().as_millis(),
@@ -793,7 +798,11 @@ async fn poll_dashboard_tlv_status(
             return false;
         }
     };
-    finish_dashboard_tlv(live, slave_id, &results, false)
+    let ok = finish_dashboard_tlv(live, slave_id, &results, false);
+    if ok {
+        poll_fault_current_locked(protocol, write_tx, live, slave_id, true).await;
+    }
+    ok
 }
 
 fn finish_dashboard_tlv(
@@ -1083,6 +1092,169 @@ pub async fn poll_external_devices(
     live.lock()
         .map(|inner| inner.sub_devices_valid)
         .unwrap_or(false)
+}
+
+/// 故障告警页：当前 126～129 / 133～138，以及 2028 + 3000 段历史日志。
+pub async fn poll_fault_alarm(
+    protocol: &Arc<Mutex<ProtocolSession>>,
+    write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    live: &SharedModbusLive,
+    gate: &ModbusGate,
+) -> bool {
+    let _guard = gate.lock().await;
+    let (slave_id, use_tlv, page, written) = {
+        let inner = live.lock().expect("modbus live lock");
+        (
+            inner.slave_id,
+            inner.read_mode == ModbusReadMode::Tlv,
+            inner.fault.history_page,
+            inner.fault.history_page_written,
+        )
+    };
+
+    let current_ok = poll_fault_current_locked(protocol, write_tx, live, slave_id, use_tlv).await;
+    if written != Some(page) {
+        match write_single_locked(protocol, write_tx, slave_id, REG_LOG_PAGE, page).await {
+            Ok(()) => {
+                if let Ok(mut inner) = live.lock() {
+                    inner.fault.history_page_written = Some(page);
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return false,
+            Err(err) => {
+                warn!(target: "ble_gui::poll", "写历史日志页 2028={page} 失败: {err}");
+            }
+        }
+    }
+
+    match read_holding_auto(
+        protocol,
+        write_tx,
+        slave_id,
+        REG_LOG_START,
+        REG_LOG_COUNT,
+        use_tlv,
+    )
+    .await
+    {
+        Ok(regs) => {
+            if let Some((total, current, records)) = parse_history_block(&regs) {
+                if let Ok(mut inner) = live.lock() {
+                    inner.fault.history_valid = true;
+                    inner.fault.history_total_pages = total;
+                    inner.fault.history_current_page = current;
+                    inner.fault.history = records;
+                    inner.modbus_online = true;
+                }
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return false,
+        Err(err) => {
+            warn!(target: "ble_gui::poll", "读历史日志 3000～3026 失败: {err}");
+        }
+    }
+
+    current_ok
+}
+
+async fn poll_fault_current_locked(
+    protocol: &Arc<Mutex<ProtocolSession>>,
+    write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    live: &SharedModbusLive,
+    slave_id: u8,
+    use_tlv: bool,
+) -> bool {
+    let warn = match read_holding_auto(
+        protocol,
+        write_tx,
+        slave_id,
+        REG_WARN_START,
+        REG_WARN_COUNT,
+        use_tlv,
+    )
+    .await
+    {
+        Ok(regs) => regs,
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return false,
+        Err(err) => {
+            warn!(target: "ble_gui::poll", "读告警 126～129 失败: {err}");
+            return false;
+        }
+    };
+    let fault = match read_holding_auto(
+        protocol,
+        write_tx,
+        slave_id,
+        REG_FAULT_START,
+        REG_FAULT_COUNT,
+        use_tlv,
+    )
+    .await
+    {
+        Ok(regs) => regs,
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return false,
+        Err(err) => {
+            warn!(target: "ble_gui::poll", "读故障 133～138 失败: {err}");
+            return false;
+        }
+    };
+    let Some((warn_raw, fault_raw)) = parse_current(&warn, &fault) else {
+        return false;
+    };
+    if let Ok(mut inner) = live.lock() {
+        inner.fault.current_valid = true;
+        inner.fault.warn_raw = warn_raw;
+        inner.fault.fault_raw = fault_raw;
+        inner.modbus_online = true;
+    }
+    true
+}
+
+async fn read_holding_auto(
+    protocol: &Arc<Mutex<ProtocolSession>>,
+    write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    slave_id: u8,
+    start: u16,
+    count: u16,
+    use_tlv: bool,
+) -> io::Result<Vec<u16>> {
+    if use_tlv {
+        let spec = TlReadSpec::from_register(slave_id, start, count);
+        let results = modbus_tlv_read(protocol, write_tx, &[spec]).await?;
+        tlv_register_values(&results, slave_id, start)
+    } else {
+        modbus_read(
+            protocol,
+            write_tx,
+            build_read_holding(slave_id, start, count),
+            slave_id,
+            count,
+        )
+        .await
+    }
+}
+
+async fn write_single_locked(
+    protocol: &Arc<Mutex<ProtocolSession>>,
+    write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    slave_id: u8,
+    address: u16,
+    value: u16,
+) -> io::Result<()> {
+    let response = modbus_transaction(
+        protocol,
+        write_tx,
+        build_write_single(slave_id, address, value),
+    )
+    .await?;
+    if response.len() >= 8 && response[1] == 0x06 {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("写寄存器 {address} 响应异常"),
+        ))
+    }
 }
 
 /// 写保持寄存器：单字用 FC06，多字用 FC10；`bit` 为 Some 时先读后改写该位；`field` 为 Some 时先读后改多位域。

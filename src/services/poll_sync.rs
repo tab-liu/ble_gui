@@ -28,6 +28,7 @@ pub fn sync_poll_policy(ui: &MainWindow, ctx: &AppContext) {
             AppPage::Modbus => build_modbus_query_foreground(ui, ctx),
             AppPage::DeviceConfig => build_device_config_foreground(ui, ctx),
             AppPage::External => PollForeground::ExternalDevices,
+            AppPage::Fault => PollForeground::FaultAlarm,
             AppPage::Firmware | AppPage::Display | AppPage::Screen => PollForeground::None,
         }
     };

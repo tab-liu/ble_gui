@@ -5,6 +5,7 @@
 //! | `Dashboard` | [`super::poll::poll_dashboard`]（TLV 时属性与功率同一次） |
 //! | `ModbusQuery` / `DeviceConfig` | 按项读保持寄存器，写入 `QueryPollSnapshot` |
 //! | `ExternalDevices` | 写 21000=1，收组网配件列表 |
+//! | `FaultAlarm` | 读当前故障/告警，并按页读历史日志 |
 //! | `None` 或 OTA 忙 | 不发 Modbus |
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,7 +22,10 @@ use super::modbus::{
     build_read_holding, coalesce_contiguous_tl_reads, format_query_value, tlv_block_register_values,
     MODBUS_TLV_MAX_ITEMS_PER_BATCH,
 };
-use super::poll::{modbus_read, modbus_tlv_read, poll_dashboard, poll_external_devices, probe_modbus_capabilities, read_device_info_once, ModbusGate};
+use super::poll::{
+    modbus_read, modbus_tlv_read, poll_dashboard, poll_external_devices, poll_fault_alarm,
+    probe_modbus_capabilities, read_device_info_once, ModbusGate,
+};
 use super::poll_policy::{
     describe_poll_foreground, effective_foreground, ensure_dashboard_poll_if_idle, PollForeground,
     QueryPollItemSpec, SharedPollPolicy,
@@ -169,6 +173,14 @@ pub async fn poll_foreground(
                 describe_poll_foreground(&foreground),
             );
             poll_external_devices(protocol, write_tx, modbus_live, gate).await
+        }
+        PollForeground::FaultAlarm => {
+            info!(
+                target: "ble_gui::poll",
+                "开始 {}",
+                describe_poll_foreground(&foreground),
+            );
+            poll_fault_alarm(protocol, write_tx, modbus_live, gate).await
         }
     }
 }
