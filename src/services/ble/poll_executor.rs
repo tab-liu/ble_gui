@@ -4,7 +4,7 @@
 //! |----------------------------------------|------|
 //! | `Dashboard` | [`super::poll::poll_dashboard`]（TLV 时属性与功率同一次） |
 //! | `ModbusQuery` / `DeviceConfig` | 按项读保持寄存器，写入 `QueryPollSnapshot` |
-//! | `ExternalDevices` | 写 21000=1，收组网配件列表 |
+//! | `ExternalDevices` | 写 21000=1，收组网配件列表，并读电池包汇总/详情 |
 //! | `FaultAlarm` | 读当前故障/告警，并按页读历史日志 |
 //! | `None` 或 OTA 忙 | 不发 Modbus |
 
@@ -23,8 +23,8 @@ use super::modbus::{
     MODBUS_TLV_MAX_ITEMS_PER_BATCH,
 };
 use super::poll::{
-    modbus_read, modbus_tlv_read, poll_dashboard, poll_external_devices, poll_fault_alarm,
-    probe_modbus_capabilities, read_device_info_once, ModbusGate,
+    modbus_read, modbus_tlv_read, poll_dashboard, poll_external_devices,
+    poll_fault_alarm, probe_modbus_capabilities, read_device_info_once, ModbusGate,
 };
 use super::poll_policy::{
     describe_poll_foreground, effective_foreground, ensure_dashboard_poll_if_idle, PollForeground,

@@ -18,15 +18,21 @@ use super::modbus::{
     is_fc10_write_ack, merge_control_states, parse_ascii_regs, parse_dashboard_soc_and_power,
     parse_device_info, parse_iot_identity, parse_iot_software_ver, parse_iot_type,
     parse_link_status_regs, parse_read_holding, parse_sta_ipv4_regs, parse_sta_rssi,
-    parse_current, parse_history_block, parse_tlv_response_packet, parse_tlv_read_units,
-    parse_whole_device, describe_tlv_units, format_regs_hex, tlv_register_values, TlReadSpec,
-    TlvPacketCollector, DEFAULT_SLAVE_ID, IOT_CLOUD_DNS_REGISTER, IOT_CLOUD_DNS_REGISTER_COUNT,
-    MODBUS_TIMEOUT_MS, REG_21000, REG_AC_OUTPUT, REG_DEVICE_INFO_COUNT, REG_DEVICE_INFO_START,
-    REG_FAULT_COUNT, REG_FAULT_START, REG_IOT_IDENTITY_COUNT, REG_IOT_INFO_COUNT, REG_IOT_INFO_START,
-    REG_IOT_STATUS, REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT, REG_LOG_COUNT, REG_LOG_PAGE,
-    REG_LOG_START, REG_POWER_COUNT, REG_POWER_START, REG_SOC, REG_SOC_COUNT, REG_STA_RSSI,
-    REG_WARN_COUNT, REG_WARN_START, REG_WHOLE_DEVICE_COUNT, REG_WHOLE_DEVICE_START,
-    REG_WIFI_SSID_NOW, REG_WIFI_SSID_NOW_COUNT, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT,
+    parse_current, parse_history_block, parse_pack_detail, parse_pack_summary,
+    parse_tlv_response_packet, parse_tlv_read_units, parse_whole_device, describe_tlv_units,
+    expected_online_mask, format_regs_hex, merge_runtime, pack_probe_matches, pack_route_candidates,
+    tlv_register_values,
+    TlReadSpec, TlvPacketCollector, DEFAULT_SLAVE_ID, IOT_CLOUD_DNS_REGISTER,
+    IOT_CLOUD_DNS_REGISTER_COUNT, MODBUS_TIMEOUT_MS, REG_21000, REG_AC_OUTPUT,
+    REG_DEVICE_INFO_COUNT, REG_DEVICE_INFO_START, REG_FAULT_COUNT, REG_FAULT_START,
+    REG_IOT_IDENTITY_COUNT, REG_IOT_INFO_COUNT, REG_IOT_INFO_START, REG_IOT_STATUS,
+    REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT, REG_LOG_COUNT, REG_LOG_PAGE,
+    REG_LOG_START, REG_POWER_COUNT, REG_POWER_START, REG_RUNTIME_COUNT,
+    REG_RUNTIME_START, REG_SOC, REG_STA_RSSI, REG_WARN_COUNT,
+    REG_PACK_CELL_COUNT, REG_PACK_CELL_START, REG_PACK_EACH_HEAD, REG_PACK_EACH_START,
+    REG_PACK_EACH_TAIL, REG_PACK_EACH_TAIL_START, REG_PACK_SUM_COUNT, REG_PACK_SUM_START,
+    REG_WARN_START, REG_WHOLE_DEVICE_COUNT, REG_WHOLE_DEVICE_START, REG_WIFI_SSID_NOW,
+    REG_WIFI_SSID_NOW_COUNT, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT,
 };
 
 /// TLV：还没有数据包时使用。写 21000 的确认是立刻回的，数据帧要晚一拍，
@@ -564,7 +570,7 @@ pub(crate) async fn modbus_tlv_read(
 /// 11018～11026 的链路状态落在 11000 段里，不再单独列一项。
 fn dashboard_page_tl_items(slave_id: u8) -> Vec<TlReadSpec> {
     vec![
-        TlReadSpec::from_register(slave_id, REG_SOC, REG_SOC_COUNT),
+        TlReadSpec::from_register(slave_id, REG_RUNTIME_START, REG_RUNTIME_COUNT),
         TlReadSpec::from_register(slave_id, REG_POWER_START, REG_POWER_COUNT),
         TlReadSpec::from_register(slave_id, REG_AC_OUTPUT, 2),
         TlReadSpec::from_register(slave_id, REG_WHOLE_DEVICE_START, REG_WHOLE_DEVICE_COUNT),
@@ -601,26 +607,32 @@ pub async fn poll_dashboard(
 
     info!(
         target: "ble_gui::poll",
-        "主页轮询 slave_id={slave_id} 寄存器 {REG_SOC}、{REG_POWER_START}～{}、2011～2012",
+        "主页轮询 slave_id={slave_id} 寄存器 {REG_RUNTIME_START}～{}、{REG_POWER_START}～{}、2011～2012",
+        REG_RUNTIME_START + REG_RUNTIME_COUNT - 1,
         REG_POWER_START + REG_POWER_COUNT - 1,
     );
 
-    let soc_regs = match modbus_read(
+    let runtime_regs = match modbus_read(
         protocol,
         write_tx,
-        build_read_holding(slave_id, REG_SOC, REG_SOC_COUNT),
+        build_read_holding(slave_id, REG_RUNTIME_START, REG_RUNTIME_COUNT),
         slave_id,
-        REG_SOC_COUNT,
+        REG_RUNTIME_COUNT,
     )
     .await
     {
         Ok(r) => r,
         Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return false,
         Err(err) => {
-            warn!(target: "ble_gui::poll", "读寄存器 {REG_SOC}(SOC) 失败: {err}");
+            warn!(
+                target: "ble_gui::poll",
+                "读寄存器 {REG_RUNTIME_START}～{} 失败: {err}",
+                REG_RUNTIME_START + REG_RUNTIME_COUNT - 1,
+            );
             return false;
         }
     };
+    let soc_regs = vec![*runtime_regs.get(2).unwrap_or(&0)];
     let power_regs = match modbus_read(
         protocol,
         write_tx,
@@ -657,6 +669,7 @@ pub async fn poll_dashboard(
             return false;
         }
     };
+    merge_runtime(&mut dashboard, &runtime_regs);
 
     match modbus_read(
         protocol,
@@ -775,7 +788,7 @@ async fn poll_dashboard_tlv(
 
 fn dashboard_status_tl_items(slave_id: u8) -> Vec<TlReadSpec> {
     vec![
-        TlReadSpec::from_register(slave_id, REG_SOC, REG_SOC_COUNT),
+        TlReadSpec::from_register(slave_id, REG_RUNTIME_START, REG_RUNTIME_COUNT),
         TlReadSpec::from_register(slave_id, REG_POWER_START, REG_POWER_COUNT),
         TlReadSpec::from_register(slave_id, REG_AC_OUTPUT, 2),
         TlReadSpec::from_register(slave_id, REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT),
@@ -811,16 +824,20 @@ fn finish_dashboard_tlv(
     results: &[super::modbus::TlvReadResult],
     with_identity: bool,
 ) -> bool {
-    let soc = match tlv_register_values(results, slave_id, REG_SOC) {
-        Ok(regs) => *regs.first().unwrap_or(&0),
-        Err(err) => {
-            warn!(
-                target: "ble_gui::poll",
-                "TLV 缺少 SOC({REG_SOC}): {err}；已收到 [{}]",
-                describe_tlv_units(results),
-            );
-            return false;
-        }
+    let runtime = tlv_register_values(results, slave_id, REG_RUNTIME_START).ok();
+    let soc = match runtime.as_ref().and_then(|regs| regs.get(2).copied()) {
+        Some(soc) => soc,
+        None => match tlv_register_values(results, slave_id, REG_SOC) {
+            Ok(regs) => *regs.first().unwrap_or(&0),
+            Err(err) => {
+                warn!(
+                    target: "ble_gui::poll",
+                    "TLV 缺少 SOC({REG_SOC}): {err}；已收到 [{}]",
+                    describe_tlv_units(results),
+                );
+                return false;
+            }
+        },
     };
     let power = match tlv_register_values(results, slave_id, REG_POWER_START) {
         Ok(regs) => regs,
@@ -846,6 +863,9 @@ fn finish_dashboard_tlv(
             return false;
         }
     };
+    if let Some(runtime) = runtime.as_ref() {
+        merge_runtime(&mut dashboard, runtime);
+    }
 
     if let Ok(states) = tlv_register_values(results, slave_id, REG_AC_OUTPUT) {
         let ac_on = states.first().is_some_and(|v| *v != 0);
@@ -1053,7 +1073,7 @@ async fn poll_dashboard_link(
     apply_dashboard_link(live, &link_regs, &ssid_regs);
 }
 
-/// 外部设备页：写 21000=1，等待设备上报组网配件列表。
+/// 外部设备页：写 21000=1 取组网列表，读 6000 汇总；打开电池包后再读 6100 / 6300。
 pub async fn poll_external_devices(
     protocol: &Arc<Mutex<ProtocolSession>>,
     write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
@@ -1089,9 +1109,191 @@ pub async fn poll_external_devices(
         }
     }
 
+    let (slave_id, use_tlv, selected, cached_route, summary_snapshot) = {
+        let inner = live.lock().expect("modbus live lock");
+        (
+            inner.slave_id,
+            inner.read_mode == ModbusReadMode::Tlv,
+            inner.pack.selected.clone(),
+            inner.pack.route_slave,
+            inner.pack.summary.clone(),
+        )
+    };
+
+    match read_holding_auto(
+        protocol,
+        write_tx,
+        slave_id,
+        REG_PACK_SUM_START,
+        REG_PACK_SUM_COUNT,
+        use_tlv,
+    )
+    .await
+    {
+        Ok(regs) => {
+            if let Some(summary) = parse_pack_summary(&regs) {
+                if let Ok(mut inner) = live.lock() {
+                    inner.pack.summary = summary;
+                    inner.pack.summary_valid = true;
+                    inner.modbus_online = true;
+                }
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return false,
+        Err(err) => {
+            warn!(target: "ble_gui::poll", "读电池汇总 6000 失败: {err}");
+        }
+    }
+
+    if let Some(selected) = selected {
+        if let Err(err) = poll_selected_pack(
+            protocol,
+            write_tx,
+            live,
+            selected,
+            cached_route,
+            summary_snapshot,
+            use_tlv,
+        )
+        .await
+        {
+            if err.kind() == io::ErrorKind::BrokenPipe {
+                return false;
+            }
+        }
+    }
+
     live.lock()
-        .map(|inner| inner.sub_devices_valid)
+        .map(|inner| inner.sub_devices_valid || inner.pack.summary_valid)
         .unwrap_or(false)
+}
+
+async fn poll_selected_pack(
+    protocol: &Arc<Mutex<ProtocolSession>>,
+    write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    live: &SharedModbusLive,
+    selected: crate::services::ble::modbus::PackSelection,
+    cached_route: Option<u8>,
+    fallback_summary: crate::services::ble::modbus::PackSummary,
+    use_tlv: bool,
+) -> io::Result<()> {
+    let summary = live
+        .lock()
+        .ok()
+        .filter(|inner| inner.pack.summary_valid)
+        .map(|inner| inner.pack.summary.clone())
+        .unwrap_or(fallback_summary);
+    let online_mask = expected_online_mask(&summary);
+    let candidates = pack_route_candidates(&selected, &summary, cached_route);
+
+    let mut matched_slave = None;
+    let mut each_regs = None;
+    for slave in candidates {
+        match read_pack_holding(protocol, write_tx, slave, REG_PACK_EACH_START, REG_PACK_EACH_HEAD, use_tlv)
+            .await
+        {
+            Ok(probe) => {
+                if pack_probe_matches(&probe, &selected, online_mask) {
+                    match read_pack_holding(
+                        protocol,
+                        write_tx,
+                        slave,
+                        REG_PACK_EACH_TAIL_START,
+                        REG_PACK_EACH_TAIL,
+                        use_tlv,
+                    )
+                    .await
+                    {
+                        Ok(tail) => {
+                            let mut each = probe;
+                            each.extend(tail);
+                            matched_slave = Some(slave);
+                            each_regs = Some(each);
+                            break;
+                        }
+                        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Err(err),
+                        Err(err) => {
+                            warn!(
+                                target: "ble_gui::poll",
+                                "读电池包 6116 失败 从机{slave}: {err}"
+                            );
+                        }
+                    }
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Err(err),
+            Err(_) => {}
+        }
+    }
+
+    let Some(slave) = matched_slave else {
+        if let Ok(mut inner) = live.lock() {
+            inner.pack.detail_valid = false;
+            inner.pack.detail_status = "未找到该电池包的数据路由".into();
+        }
+        return Ok(());
+    };
+    let Some(each) = each_regs else {
+        return Ok(());
+    };
+
+    let cells = match read_pack_holding(
+        protocol,
+        write_tx,
+        slave,
+        REG_PACK_CELL_START,
+        REG_PACK_CELL_COUNT,
+        use_tlv,
+    )
+    .await
+    {
+        Ok(regs) => Some(regs),
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Err(err),
+        Err(err) => {
+            warn!(target: "ble_gui::poll", "读电芯 6300 失败 从机{slave}: {err}");
+            None
+        }
+    };
+
+    if let Some(detail) = parse_pack_detail(&each, cells.as_deref(), slave) {
+        if let Ok(mut inner) = live.lock() {
+            inner.pack.detail = detail;
+            inner.pack.detail_valid = true;
+            inner.pack.route_slave = Some(slave);
+            inner.pack.detail_status = format!("PackID {} · 从机 {slave}", inner.pack.detail.pack_id);
+            inner.modbus_online = true;
+        }
+    }
+    Ok(())
+}
+
+async fn read_pack_holding(
+    protocol: &Arc<Mutex<ProtocolSession>>,
+    write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    slave_id: u8,
+    start: u16,
+    count: u16,
+    use_tlv: bool,
+) -> io::Result<Vec<u16>> {
+    match modbus_read(
+        protocol,
+        write_tx,
+        build_read_holding(slave_id, start, count),
+        slave_id,
+        count,
+    )
+    .await
+    {
+        Ok(regs) => Ok(regs),
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Err(err),
+        Err(standard_err) => {
+            if use_tlv {
+                read_holding_auto(protocol, write_tx, slave_id, start, count, true).await
+            } else {
+                Err(standard_err)
+            }
+        }
+    }
 }
 
 /// 故障告警页：当前 126～129 / 133～138，以及 2028 + 3000 段历史日志。
@@ -1258,6 +1460,7 @@ async fn write_single_locked(
 }
 
 /// 写保持寄存器：单字用 FC06，多字用 FC10；`bit` 为 Some 时先读后改写该位；`field` 为 Some 时先读后改多位域。
+/// 以写应答为准。设备生效可能晚于应答，立即回读容易和轮询周期错开，界面随后由当前页轮询刷新。
 pub async fn write_holding_registers(
     protocol: &Arc<Mutex<ProtocolSession>>,
     write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
@@ -1335,7 +1538,7 @@ pub async fn write_holding_registers(
     Ok(())
 }
 
-/// 写单个控制寄存器（2011/2012），成功后回读确认。
+/// 写单个控制寄存器（2011/2012）。应答成功后稍等再读开关状态刷新界面；读回失败时按写入值更新。
 pub async fn write_control_register(
     protocol: &Arc<Mutex<ProtocolSession>>,
     write_tx: &tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
@@ -1372,11 +1575,6 @@ pub async fn write_control_register(
                 inner.dashboard.ac_output_on = ac_on;
                 inner.dashboard.dc_output_on = dc_on;
                 inner.dashboard.data_valid = true;
-            }
-            let expected = value != 0;
-            let actual = if address == REG_AC_OUTPUT { ac_on } else { dc_on };
-            if actual != expected {
-                return Err(format!("写寄存器 {address} 后回读不一致"));
             }
         }
         Err(err) => {

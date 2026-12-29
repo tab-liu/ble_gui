@@ -286,6 +286,95 @@ fn persist_device_config(ctx: &AppContext, ui: &MainWindow) {
     }
 }
 
+/// 把最近一次写寄存器结果反映到仍显示「写入中…」的配置项。
+pub fn apply_write_feedback(ui: &MainWindow, ctx: &AppContext) {
+    let (busy, seq, ok, address, message) = ctx
+        .modbus
+        .shared_live()
+        .lock()
+        .map(|l| {
+            (
+                l.write_busy,
+                l.write_seq,
+                l.last_write_ok,
+                l.last_write_address,
+                l.last_write_message.clone(),
+            )
+        })
+        .unwrap_or_default();
+    if busy || seq == 0 {
+        return;
+    }
+
+    let status: SharedString = if ok {
+        "已写入".into()
+    } else if message.is_empty() {
+        "写入失败".into()
+    } else {
+        message.into()
+    };
+
+    let st = ctx.state.borrow();
+    let mut builtin_changed = false;
+    for i in 0..st.device_config.builtin_items.row_count() {
+        let Some(mut item) = st.device_config.builtin_items.row_data(i) else {
+            continue;
+        };
+        if item.status.as_str() != "写入中…" {
+            continue;
+        }
+        let Some(def) = BUILTIN_SETTINGS.get(i) else {
+            continue;
+        };
+        if def.register != address {
+            continue;
+        }
+        item.status = status.clone();
+        st.device_config.builtin_items.set_row_data(i, item);
+        builtin_changed = true;
+    }
+
+    let group_index = ui.get_active_config_group() as usize;
+    let builtin_group = st
+        .device_config
+        .groups
+        .row_data(group_index)
+        .map(|g| g.builtin)
+        .unwrap_or(false);
+    if builtin_group {
+        drop(st);
+        let _ = builtin_changed;
+        return;
+    }
+    let Some(group) = st.device_config.groups.row_data(group_index) else {
+        return;
+    };
+    let mut items = items_vec(&group);
+    let title = group.title.clone();
+    let slave_id = group.slave_id.clone();
+    let builtin = group.builtin;
+    drop(st);
+
+    let mut changed = false;
+    for item in &mut items {
+        if item.status.as_str() != "写入中…" {
+            continue;
+        }
+        let Ok(item_addr) = parse_register_address(&item.register.to_string()) else {
+            continue;
+        };
+        if item_addr != address {
+            continue;
+        }
+        item.status = status.clone();
+        changed = true;
+    }
+    if changed {
+        write_group_items(ctx, group_index, slave_id, title, builtin, items);
+        sync_active_to_ui(ui, ctx);
+    }
+}
+
 /// 将 worker 轮询结果合并到设备配置读回（不覆盖 write_value）。
 pub fn apply_config_poll_results(ui: &MainWindow, ctx: &AppContext) {
     let snapshot = ctx
@@ -338,13 +427,16 @@ pub fn apply_config_poll_results(ui: &MainWindow, ctx: &AppContext) {
                 .get(r.item_index)
                 .map(|def| integer_debug_hex(&r.result, def.value_type, 1).into())
                 .unwrap_or_else(|| result_hex_for(&r.result, item.value_type));
+            let keep_write_fail = item.status.as_str().contains("失败");
             if item.awaiting
                 || item.status != new_status
                 || item.result_display != new_display
                 || item.result_hex != new_hex
             {
                 item.awaiting = false;
-                item.status = new_status;
+                if !keep_write_fail {
+                    item.status = new_status;
+                }
                 item.result_display = new_display;
                 item.result_hex = new_hex;
                 if !item.dirty {
@@ -390,9 +482,12 @@ pub fn apply_config_poll_results(ui: &MainWindow, ctx: &AppContext) {
         let new_status: SharedString = r.status.label().into();
         let new_result: SharedString = r.result.clone().into();
         let new_hex = result_hex_for(&new_result, item.value_type);
+        let keep_write_fail = item.status.as_str().contains("失败");
         if item.awaiting || item.status != new_status || item.result != new_result || item.result_hex != new_hex {
             item.awaiting = false;
-            item.status = new_status;
+            if !keep_write_fail {
+                item.status = new_status;
+            }
             item.result = new_result.clone();
             item.result_display = display_for_config(&new_result, item.widget_kind);
             item.result_hex = new_hex;

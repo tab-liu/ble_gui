@@ -12,6 +12,9 @@ import {
     WifiSavedNetwork,
     WifiScanAp,
     SubDeviceInfo,
+    PackCellItem,
+    PackSummaryView,
+    PackDetailView,
     FaultItem,
     FaultHistoryItem,
     FirmwarePhase,
@@ -48,6 +51,9 @@ export {
     WifiSavedNetwork,
     WifiScanAp,
     SubDeviceInfo,
+    PackCellItem,
+    PackSummaryView,
+    PackDetailView,
     FaultItem,
     FaultHistoryItem,
     Theme,
@@ -76,6 +82,12 @@ export component MainWindow inherits Window {
     in-out property <string> ble-scan-rssi-min: "-70";
 
     in-out property <int> dashboard-soc: -1;
+    in-out property <string> dashboard-voltage-text: "—";
+    in-out property <string> dashboard-current-text: "—";
+    in-out property <string> dashboard-charge-text: "—";
+    in-out property <string> dashboard-remain-text: "—";
+    in-out property <string> dashboard-software-versions: "—";
+    in-out property <string> dashboard-write-hint: "";
     in-out property <int> dashboard-ac-output-w: -1;
     in-out property <int> dashboard-dc-output-w: -1;
     in-out property <int> dashboard-pv-input-w: -1;
@@ -103,6 +115,8 @@ export component MainWindow inherits Window {
     in-out property <string> dashboard-sta-ip;
     in-out property <[SubDeviceInfo]> external-devices;
     in-out property <bool> external-devices-valid;
+    in-out property <PackSummaryView> pack-summary;
+    in-out property <PackDetailView> pack-detail;
     in-out property <bool> dashboard-fault-valid;
     in-out property <string> dashboard-fault-summary;
     in-out property <bool> fault-current-valid;
@@ -295,6 +309,9 @@ export component MainWindow inherits Window {
     callback ac-output-toggle();
     callback dc-output-toggle();
     callback copy-text(string);
+    callback open-pack-detail(int);
+    callback open-pack-summary();
+    callback close-pack-detail();
     callback open-fault-page();
     callback fault-history-prev();
     callback fault-history-next();
@@ -433,6 +450,12 @@ export component MainWindow inherits Window {
                             scan-rssi-filter-enabled <=> root.ble-scan-rssi-filter-enabled;
                             scan-rssi-min <=> root.ble-scan-rssi-min;
                             dashboard-soc: root.dashboard-soc;
+                            dashboard-voltage-text: root.dashboard-voltage-text;
+                            dashboard-current-text: root.dashboard-current-text;
+                            dashboard-charge-text: root.dashboard-charge-text;
+                            dashboard-remain-text: root.dashboard-remain-text;
+                            dashboard-software-versions: root.dashboard-software-versions;
+                            dashboard-write-hint: root.dashboard-write-hint;
                             dashboard-ac-output-w: root.dashboard-ac-output-w;
                             dashboard-dc-output-w: root.dashboard-dc-output-w;
                             dashboard-pv-input-w: root.dashboard-pv-input-w;
@@ -650,9 +673,14 @@ export component MainWindow inherits Window {
                             device-connected: root.device-connected;
                             external-devices-valid: root.external-devices-valid;
                             external-devices: root.external-devices;
+                            pack-summary: root.pack-summary;
+                            pack-detail: root.pack-detail;
                             copy-text(text) => {
                                 root.copy-text(text);
                             }
+                            open-pack-detail(index) => { root.open-pack-detail(index); }
+                            open-pack-summary => { root.open-pack-summary(); }
+                            close-pack-detail => { root.close-pack-detail(); }
                         }
 
                         if root.current-page == AppPage.fault: FaultPage {

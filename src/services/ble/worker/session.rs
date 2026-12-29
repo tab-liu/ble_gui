@@ -469,6 +469,7 @@ async fn connect_after_gatt(
                         Some(SessionCommand::WriteRegister { address, value }) => {
                             if let Ok(mut live) = modbus_live_write.lock() {
                                 live.output_busy = true;
+                                live.write_busy = true;
                             }
                             notify_ui_force(&ui_refresh_for_notify, true);
                             let protocol = protocol_for_write.clone();
@@ -494,16 +495,14 @@ async fn connect_after_gatt(
                                     value,
                                 )
                                 .await;
-                                if let Ok(mut live) = live.lock() {
-                                    live.output_busy = false;
-                                    if result.is_err() {
-                                        warn!(
-                                            target: "ble_gui::worker",
-                                            "写寄存器 {address} 失败: {}",
-                                            result.as_ref().err().unwrap_or(&String::new())
-                                        );
-                                    }
+                                if result.is_err() {
+                                    warn!(
+                                        target: "ble_gui::worker",
+                                        "写寄存器 {address} 失败: {}",
+                                        result.as_ref().err().unwrap_or(&String::new())
+                                    );
                                 }
+                                crate::services::modbus::record_write_result(&live, address, &result);
                                 if result.is_ok() {
                                     poll_foreground_once(
                                         &policy_poll,
@@ -527,6 +526,10 @@ async fn connect_after_gatt(
                             bit,
                             field,
                         }) => {
+                            if let Ok(mut live) = modbus_live_write.lock() {
+                                live.write_busy = true;
+                            }
+                            notify_ui_force(&ui_refresh_for_notify, true);
                             let protocol = protocol_for_write.clone();
                             let write_tx = write_tx.clone();
                             let ui = ui_refresh_for_notify.clone();
@@ -557,6 +560,9 @@ async fn connect_after_gatt(
                                         "写保持寄存器 {address} 失败: {err}",
                                     );
                                 }
+                                crate::services::modbus::record_write_result(
+                                    &live_poll, address, &result,
+                                );
                                 if result.is_ok() {
                                     poll_foreground_once(
                                         &policy_poll,

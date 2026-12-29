@@ -169,7 +169,10 @@ fn on_worker_event(
             AppPage::Fault => {
                 refresh_fault_from_live(ui, &ctx.modbus.shared_live());
             }
-            AppPage::DeviceConfig => device_config::refresh_builtin_availability(ui, ctx),
+            AppPage::DeviceConfig => {
+                device_config::refresh_builtin_availability(ui, ctx);
+                device_config::apply_write_feedback(ui, ctx);
+            }
             _ => {}
         }
         apply_poll_results_if_new(ui, ctx, query_gen_applied);

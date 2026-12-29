@@ -33,7 +33,7 @@ pub enum PollForeground {
         slave_id: u8,
         items: Vec<QueryPollItemSpec>,
     },
-    /// 外部设备页：写 21000=1 取组网配件列表。
+    /// 外部设备页：写 21000=1 取组网配件列表，并读电池包 6000 / 6100 / 6300。
     ExternalDevices,
     /// 故障告警页：当前故障/告警 + 历史日志。
     FaultAlarm,
@@ -145,7 +145,7 @@ pub fn describe_poll_foreground(f: &PollForeground) -> String {
             let kind = if *builtin { "设备配置·常用" } else { "设备配置·分组" };
             describe_items(kind, *group_index, *slave_id, items)
         }
-        PollForeground::ExternalDevices => "外部设备 · 21000 组网列表".into(),
+        PollForeground::ExternalDevices => "外部设备 · 21000 列表 + 电池包".into(),
         PollForeground::FaultAlarm => "故障告警 · 当前故障 + 历史日志".into(),
     }
 }

@@ -3,10 +3,31 @@ import { BleScanDevice, BleFavoriteDevice } from "../types.slint";
 import { Theme } from "../theme.slint";
 import { ScanDeviceRow } from "../components/scan_device_row.slint";
 import { FavoriteDeviceRow } from "../components/favorite_device_row.slint";
-import { SocCard } from "../components/soc_card.slint";
-import { PowerMetricCard } from "../components/power_metric_card.slint";
 import { OutputControlRow } from "../components/output_control_row.slint";
 import { DeviceInfoCard } from "../components/device_info_card.slint";
+
+component CompactMetric inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Theme.text-primary;
+
+    spacing: 2px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+
+    Text {
+        text: root.label;
+        color: Theme.text-muted;
+        font-size: 12px;
+    }
+    Text {
+        text: root.value;
+        color: root.value-color;
+        font-size: 16px;
+        font-weight: 700;
+        overflow: elide;
+    }
+}
 
 export component DashboardPage inherits VerticalBox {
     in property <bool> device-connected;
@@ -17,6 +38,12 @@ export component DashboardPage inherits VerticalBox {
     in property <int> scan-device-total;
     in property <string> scan-empty-message;
     in property <int> dashboard-soc: -1;
+    in property <string> dashboard-voltage-text: "—";
+    in property <string> dashboard-current-text: "—";
+    in property <string> dashboard-charge-text: "—";
+    in property <string> dashboard-remain-text: "—";
+    in property <string> dashboard-software-versions: "—";
+    in property <string> dashboard-write-hint: "";
     in property <int> dashboard-ac-output-w: -1;
     in property <int> dashboard-dc-output-w: -1;
     in property <int> dashboard-pv-input-w: -1;
@@ -153,13 +180,6 @@ export component DashboardPage inherits VerticalBox {
                         font-weight: 700;
                     }
 
-                    Text {
-                        text: "● 绿=附近已发现  ● 灰=未发现  ● 橙=可能被占用";
-                        color: Theme.text-dim;
-                        font-size: 11px;
-                        overflow: elide;
-                    }
-
                     ScrollView {
                         vertical-stretch: 1;
 
@@ -219,13 +239,6 @@ export component DashboardPage inherits VerticalBox {
                         color: Theme.text-primary;
                         font-size: 14px;
                         font-weight: 700;
-                    }
-
-                    Text {
-                        text: "未收藏的附近设备";
-                        color: Theme.text-dim;
-                        font-size: 11px;
-                        overflow: elide;
                     }
 
                     ScrollView {
@@ -334,6 +347,7 @@ export component DashboardPage inherits VerticalBox {
             wifi-password: root.dashboard-wifi-password;
             wifi-rssi-text: root.dashboard-wifi-rssi-text;
             sta-ip: root.dashboard-sta-ip;
+            software-versions: root.dashboard-software-versions;
             copy-text(t) => { root.copy-text(t); }
         }
 
@@ -344,63 +358,87 @@ export component DashboardPage inherits VerticalBox {
             border-width: 1px;
             border-color: Theme.border;
 
-            VerticalBox {
-                padding: 16px;
-                spacing: 12px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                Text {
+                    text: "运行状态";
+                    color: Theme.text-primary;
+                    font-size: 14px;
+                    font-weight: 700;
+                }
 
                 HorizontalLayout {
                     spacing: 16px;
-                    alignment: start;
-
-                    SocCard {
-                        soc: root.dashboard-soc;
-                        data-valid: root.dashboard-data-valid;
-                    }
 
                     VerticalLayout {
-                        spacing: 12px;
-                        height: 200px;
-                        padding: 0px;
-
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            vertical-stretch: 1;
-
-                            PowerMetricCard {
-                                label: "AC 输出功率";
-                                power-w: root.dashboard-ac-output-w;
-                                data-valid: root.dashboard-data-valid;
-                                value-color: Theme.accent;
-                            }
-
-                            PowerMetricCard {
-                                label: "DC 输出功率";
-                                power-w: root.dashboard-dc-output-w;
-                                data-valid: root.dashboard-data-valid;
-                                value-color: #f59e0b;
+                        spacing: 4px;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        CompactMetric {
+                            label: "电池电量";
+                            value: root.dashboard-data-valid && root.dashboard-soc >= 0 ? root.dashboard-soc + "%" : "—";
+                            value-color: Theme.accent;
+                        }
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.border-subtle;
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                height: parent.height;
+                                width: root.dashboard-data-valid && root.dashboard-soc >= 0
+                                    ? parent.width * clamp(root.dashboard-soc, 0, 100) / 100
+                                    : 0;
+                                border-radius: 3px;
+                                background: Theme.accent;
                             }
                         }
+                    }
+                    CompactMetric {
+                        label: "总电压";
+                        value: root.dashboard-data-valid ? root.dashboard-voltage-text : "—";
+                    }
+                    CompactMetric {
+                        label: "总电流";
+                        value: root.dashboard-data-valid ? root.dashboard-current-text : "—";
+                    }
+                    CompactMetric {
+                        label: "充放电";
+                        value: root.dashboard-data-valid ? root.dashboard-charge-text : "—";
+                    }
+                    CompactMetric {
+                        label: "剩余时间";
+                        value: root.dashboard-data-valid ? root.dashboard-remain-text : "—";
+                    }
+                }
 
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            vertical-stretch: 1;
-
-                            PowerMetricCard {
-                                label: "PV 输入功率";
-                                power-w: root.dashboard-pv-input-w;
-                                data-valid: root.dashboard-data-valid;
-                                value-color: Theme.success;
-                            }
-
-                            PowerMetricCard {
-                                label: "AC 输入功率";
-                                power-w: root.dashboard-ac-input-w;
-                                data-valid: root.dashboard-data-valid;
-                                value-color: Theme.text-primary;
-                            }
-                        }
+                HorizontalLayout {
+                    spacing: 16px;
+                    CompactMetric {
+                        label: "AC 输出功率";
+                        value: root.dashboard-data-valid && root.dashboard-ac-output-w >= 0 ? root.dashboard-ac-output-w + " W" : "—";
+                        value-color: Theme.accent;
+                    }
+                    CompactMetric {
+                        label: "DC 输出功率";
+                        value: root.dashboard-data-valid && root.dashboard-dc-output-w >= 0 ? root.dashboard-dc-output-w + " W" : "—";
+                        value-color: #f59e0b;
+                    }
+                    CompactMetric {
+                        label: "PV 输入功率";
+                        value: root.dashboard-data-valid && root.dashboard-pv-input-w >= 0 ? root.dashboard-pv-input-w + " W" : "—";
+                        value-color: Theme.success;
+                    }
+                    CompactMetric {
+                        label: "AC 输入功率";
+                        value: root.dashboard-data-valid && root.dashboard-ac-input-w >= 0 ? root.dashboard-ac-input-w + " W" : "—";
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
                     }
                 }
             }
@@ -410,30 +448,32 @@ export component DashboardPage inherits VerticalBox {
             vertical-stretch: 0;
             horizontal-stretch: 1;
             border-radius: 12px;
-            background: Theme.bg-panel-alt;
+            background: Theme.bg-panel;
             border-width: 1px;
             border-color: Theme.border;
 
-            VerticalBox {
-                padding: 16px;
-                spacing: 12px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
 
-                Text {
-                    text: "输出控制";
-                    color: Theme.text-primary;
-                    font-size: 14px;
-                    font-weight: 600;
-                }
+                HorizontalLayout {
+                    spacing: 16px;
 
-                HorizontalBox {
-                    spacing: 12px;
-                    cross-axis-alignment: start;
+                    Text {
+                        text: "输出控制";
+                        color: Theme.text-primary;
+                        font-size: 14px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
 
                     OutputControlRow {
                         label: "AC 输出";
                         output-on: root.ac-output-on;
                         data-valid: root.dashboard-data-valid;
                         busy: root.output-control-busy;
+                        horizontal-stretch: 0;
+                        min-width: 220px;
                         toggle-clicked => {
                             root.ac-output-toggle();
                         }
@@ -444,10 +484,23 @@ export component DashboardPage inherits VerticalBox {
                         output-on: root.dc-output-on;
                         data-valid: root.dashboard-data-valid;
                         busy: root.output-control-busy;
+                        horizontal-stretch: 0;
+                        min-width: 220px;
                         toggle-clicked => {
                             root.dc-output-toggle();
                         }
                     }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                if root.dashboard-write-hint != "": Text {
+                    text: root.dashboard-write-hint;
+                    color: Theme.error;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
             }
         }

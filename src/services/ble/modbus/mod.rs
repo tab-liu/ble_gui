@@ -15,6 +15,7 @@ mod dashboard;
 mod device_config_builtin;
 mod device_info;
 mod fault;
+mod pack;
 mod query;
 mod rtu;
 mod sub_devices;
@@ -29,9 +30,10 @@ pub use device_config_builtin::{
 };
 
 pub use dashboard::{
-    merge_control_states, parse_dashboard_soc_and_power, DEFAULT_SLAVE_ID, MODBUS_TIMEOUT_MS,
-    POLL_INTERVAL_MS, REG_AC_OUTPUT, REG_DC_OUTPUT, REG_POWER_COUNT, REG_POWER_START, REG_SOC,
-    REG_SOC_COUNT,
+    charge_status_text, format_remain_minutes, format_tenth, merge_control_states, merge_runtime,
+    parse_dashboard_soc_and_power, DEFAULT_SLAVE_ID, MODBUS_TIMEOUT_MS, POLL_INTERVAL_MS,
+    REG_AC_OUTPUT, REG_DC_OUTPUT, REG_POWER_COUNT, REG_POWER_START, REG_RUNTIME_COUNT,
+    REG_RUNTIME_START, REG_SOC, REG_SOC_COUNT,
 };
 pub use fault::{
     parse_current, parse_history_block, ActiveFault, FaultLive, HistoryRecord, LOG_PAGE_SIZE,
@@ -61,6 +63,16 @@ pub use wifi_provision::{
 };
 pub use rtu::{
     build_read_holding, build_write_single, parse_read_holding, plain_modbus_frame_length,
+};
+pub use pack::{
+    apply_cell_block, cell_delta_text, detail_charge_text, expected_online_mask, format_capacity_ah,
+    format_cell_volt, format_energy_wh, format_mask_ids, format_summary_current,
+    format_summary_voltage, format_temp_c, is_battery_pack_type, pack_probe_matches,
+    pack_protect_text, pack_relay_text, pack_remain_text, pack_route_candidates, pack_status1_text,
+    parse_pack_detail, parse_pack_summary, summary_alarm_text, summary_charge_text, temp_range_text,
+    PackDetail, PackLive, PackSelection, PackSummary, REG_PACK_CELL_COUNT, REG_PACK_CELL_START,
+    REG_PACK_EACH_HEAD, REG_PACK_EACH_START, REG_PACK_EACH_TAIL, REG_PACK_EACH_TAIL_START,
+    REG_PACK_SUM_COUNT, REG_PACK_SUM_START,
 };
 pub use sub_devices::{apply_sub_device_report, parse_reg21000_report_frame, sn_type_name};
 pub use tlv::{

@@ -39,6 +39,15 @@ pub struct DashboardData {
     pub data_valid: bool,
     pub ac_output_on: bool,
     pub dc_output_on: bool,
+    /// 总压，单位 0.1V；未读到为 -1。
+    pub voltage_x10: i32,
+    /// 总流，单位 0.1A，放电为负。
+    pub current_x10: i32,
+    /// 0 空闲 / 1 充电 / 2 放电；未读到为 -1。
+    pub charge_status: i32,
+    pub chg_full_min: i32,
+    pub dsg_empty_min: i32,
+    pub runtime_valid: bool,
 }
 
 /// 21000 段上报的组网节点（本机或子设备）。
@@ -120,6 +129,10 @@ impl SubDevice {
         parts.join(" · ")
     }
 
+    pub fn is_battery_pack(&self) -> bool {
+        crate::services::ble::modbus::is_battery_pack_type(self.dev_type)
+    }
+
     pub fn addr_text(&self) -> String {
         format!(
             "从机 {} · 群组 {} · 主机 {}",
@@ -176,8 +189,35 @@ pub struct ModbusLive {
     /// 21000 段主动上报的组网设备（含本机）。
     pub sub_devices: Vec<SubDevice>,
     pub sub_devices_valid: bool,
+    /// 外部设备页：6000 汇总与当前打开的电池包详情。
+    pub pack: crate::services::ble::modbus::PackLive,
     /// 主控当前故障 / 告警与历史日志。
     pub fault: crate::services::ble::modbus::FaultLive,
+    /// 正在写寄存器。
+    pub write_busy: bool,
+    pub write_seq: u64,
+    pub last_write_ok: bool,
+    pub last_write_address: u16,
+    pub last_write_message: String,
+}
+
+/// 记录一次写操作结果，供界面提示成功或失败。
+pub fn record_write_result(
+    live: &SharedModbusLive,
+    address: u16,
+    result: &Result<(), String>,
+) {
+    if let Ok(mut inner) = live.lock() {
+        inner.write_busy = false;
+        inner.write_seq = inner.write_seq.wrapping_add(1);
+        inner.last_write_ok = result.is_ok();
+        inner.last_write_address = address;
+        inner.last_write_message = match result {
+            Ok(()) => format!("寄存器 {address} 已写入"),
+            Err(err) => err.clone(),
+        };
+        inner.output_busy = false;
+    }
 }
 
 impl ModbusLive {

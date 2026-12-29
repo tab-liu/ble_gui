@@ -203,6 +203,7 @@ export struct WifiScanAp {
 
 /// 21000 段上报的组网节点（本机或配件）。
 export struct SubDeviceInfo {
+    index: int,
     role: string,
     type-name: string,
     sn: string,
@@ -210,6 +211,54 @@ export struct SubDeviceInfo {
     status-text: string,
     online: bool,
     alarm: bool,
+    pack: bool,
+}
+
+export struct PackCellItem {
+    label: string,
+    value: string,
+    /// 0 普通，1 最低，2 最高
+    mark: int,
+}
+
+export struct PackSummaryView {
+    valid: bool,
+    count: string,
+    voltage: string,
+    current: string,
+    soc: string,
+    soh: string,
+    temp: string,
+    charge: string,
+    remain: string,
+    online: string,
+    alarm: string,
+}
+
+export struct PackDetailView {
+    open: bool,
+    valid: bool,
+    title: string,
+    status: string,
+    sn: string,
+    pack-id: string,
+    version: string,
+    soc: string,
+    voltage: string,
+    current: string,
+    soh: string,
+    temp: string,
+    charge: string,
+    remain: string,
+    cell-range: string,
+    temp-range: string,
+    capacity: string,
+    cycle: string,
+    energy: string,
+    relay: string,
+    protect: string,
+    cells: [PackCellItem],
+    ntcs: [PackCellItem],
 }
 
 /// 当前已解析的一条故障或告警。

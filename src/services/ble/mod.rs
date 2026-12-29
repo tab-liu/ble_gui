@@ -74,7 +74,7 @@ use worker::{BleCommand, worker_main};
 pub use modbus::{REG_AC_OUTPUT, REG_DC_OUTPUT};
 pub use crate::ui::AppPage;
 pub use poll_policy::{
-    ensure_dashboard_poll_if_idle, PollForeground, QueryPollItemSpec,
+    ensure_dashboard_poll_if_idle, notify_poll, PollForeground, QueryPollItemSpec,
 };
 pub use state::{BleScanEntry, BleSnapshot, ScanLinkHint, ScreenHostView};
 

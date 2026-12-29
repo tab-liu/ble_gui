@@ -11,7 +11,12 @@ use log::warn;
 
 use crate::services::ble::modbus::rssi_quality_text;
 use crate::services::ble::modbus::sn_type_name;
-use crate::services::ble::modbus::FaultLive;
+use crate::services::ble::modbus::{
+    cell_delta_text, charge_status_text, detail_charge_text, format_capacity_ah, format_cell_volt,
+    format_energy_wh, format_mask_ids, format_remain_minutes, format_summary_current,
+    format_summary_voltage, format_temp_c, format_tenth, pack_protect_text, pack_relay_text,
+    pack_remain_text, summary_alarm_text, summary_charge_text, temp_range_text, FaultLive, PackLive,
+};
 use crate::services::ble::{BleScanEntry, BleSnapshot, ScanLinkHint};
 use crate::services::ble_favorites::{self, FavoriteDevice};
 use crate::services::firmware::FirmwareSnapshot;
@@ -19,7 +24,8 @@ use crate::services::modbus::{DashboardData, ModbusReadMode, SubDevice};
 use crate::services::poll_sync::sync_poll_policy;
 use crate::state::AppContext;
 use crate::ui::{
-    BleFavoriteDevice, BleScanDevice, FaultHistoryItem, FaultItem, MainWindow, SubDeviceInfo,
+    BleFavoriteDevice, BleScanDevice, FaultHistoryItem, FaultItem, MainWindow, PackCellItem,
+    PackDetailView, PackSummaryView, SubDeviceInfo,
 };
 
 const DEFAULT_RSSI_MIN: i32 = -70;
@@ -72,6 +78,7 @@ thread_local! {
         favorites_fingerprint: String::new(),
     });
     static SUB_DEVICE_FP: RefCell<String> = RefCell::new(String::new());
+    static PACK_UI_FP: RefCell<String> = RefCell::new(String::new());
     static RSSI_FILTER_HOLD: RefCell<RssiFilterHold> = RefCell::new(RssiFilterHold {
         min_rssi: None,
         addresses: Vec::new(),
@@ -401,6 +408,7 @@ pub fn refresh_all(ui: &MainWindow, ctx: &AppContext) {
     }
     if page == crate::services::ble::AppPage::DeviceConfig {
         crate::pages::device_config::refresh_builtin_availability(ui, ctx);
+        crate::pages::device_config::apply_write_feedback(ui, ctx);
     }
     refresh_firmware_from_session(ui, ctx);
 }
@@ -474,6 +482,8 @@ pub fn refresh_modbus_dashboard_from_live(
         wifi_password,
         rssi_text,
         sta_ip,
+        versions,
+        write_hint,
     ) = live
         .lock()
         .ok()
@@ -483,9 +493,17 @@ pub fn refresh_modbus_dashboard_from_live(
             } else {
                 empty()
             };
+            let write_hint = if !l.last_write_ok
+                && !l.last_write_message.is_empty()
+                && (l.last_write_address == 2011 || l.last_write_address == 2012)
+            {
+                l.last_write_message.clone()
+            } else {
+                String::new()
+            };
             (
                 l.dashboard.clone(),
-                l.output_busy,
+                l.output_busy || l.write_busy,
                 l.fault.clone(),
                 l.identity_loaded || l.device_info_loaded,
                 or_dash(&l.device_type),
@@ -502,6 +520,8 @@ pub fn refresh_modbus_dashboard_from_live(
                 l.wifi_password.clone(),
                 rssi_text,
                 or_dash(&l.sta_ip),
+                or_dash(&l.device_versions_text),
+                write_hint,
             )
         })
         .unwrap_or_else(|| {
@@ -524,11 +544,15 @@ pub fn refresh_modbus_dashboard_from_live(
                 String::new(),
                 empty(),
                 empty(),
+                empty(),
+                String::new(),
             )
         });
 
     refresh_dashboard(ui, &dash, busy);
     apply_fault_live(ui, &fault);
+    ui.set_dashboard_software_versions(versions.into());
+    ui.set_dashboard_write_hint(write_hint.into());
 
     ui.set_dashboard_identity_ready(identity_ready);
     ui.set_dashboard_device_type(device_type.into());
@@ -558,9 +582,9 @@ pub fn refresh_external_devices_from_live(
     live: &crate::services::modbus::SharedModbusLive,
 ) {
     let snap = live.lock().ok();
-    let (devices, valid) = snap
+    let (devices, valid, pack) = snap
         .as_ref()
-        .map(|l| (l.sub_devices.clone(), l.sub_devices_valid))
+        .map(|l| (l.sub_devices.clone(), l.sub_devices_valid, l.pack.clone()))
         .unwrap_or_default();
     ui.set_external_devices_valid(valid);
     let fp = devices
@@ -578,9 +602,41 @@ pub fn refresh_external_devices_from_live(
     });
     if changed {
         ui.set_external_devices(ModelRc::new(VecModel::from(
-            devices.iter().map(sub_device_to_ui).collect::<Vec<_>>(),
+            devices
+                .iter()
+                .enumerate()
+                .map(|(index, dev)| sub_device_to_ui(index, dev))
+                .collect::<Vec<_>>(),
         )));
     }
+    refresh_pack_views(ui, &pack);
+}
+
+fn refresh_pack_views(ui: &MainWindow, pack: &PackLive) {
+    let fp = format!(
+        "{}:{:?}:{}:{}:{:?}:{:?}:{:?}:{}",
+        pack.summary_valid,
+        pack.summary,
+        pack.detail_valid,
+        pack.detail_status,
+        pack.selected,
+        pack.detail.cells_mv,
+        pack.detail.ntc_temps,
+        pack.detail.voltage_x10
+    );
+    let changed = PACK_UI_FP.with(|cached| {
+        if *cached.borrow() == fp {
+            false
+        } else {
+            *cached.borrow_mut() = fp;
+            true
+        }
+    });
+    if !changed {
+        return;
+    }
+    ui.set_pack_summary(pack_summary_to_ui(pack));
+    ui.set_pack_detail(pack_detail_to_ui(pack));
 }
 
 pub fn refresh_fault_page(ui: &MainWindow, modbus: &crate::services::modbus::ModbusService) {
@@ -671,9 +727,194 @@ fn fault_summary_text(valid: bool, fault_count: usize, warn_count: usize) -> Str
     }
 }
 
-fn sub_device_to_ui(dev: &SubDevice) -> SubDeviceInfo {
+fn pack_summary_to_ui(pack: &PackLive) -> PackSummaryView {
+    if !pack.summary_valid {
+        return PackSummaryView {
+            valid: false,
+            count: "—".into(),
+            voltage: "—".into(),
+            current: "—".into(),
+            soc: "—".into(),
+            soh: "—".into(),
+            temp: "—".into(),
+            charge: "—".into(),
+            remain: "—".into(),
+            online: "—".into(),
+            alarm: "—".into(),
+        };
+    }
+    let summary = &pack.summary;
+    PackSummaryView {
+        valid: true,
+        count: format!("{} 台", summary.pack_cnt).into(),
+        voltage: format_summary_voltage(summary).into(),
+        current: format_summary_current(summary).into(),
+        soc: format!("{}%", summary.soc).into(),
+        soh: format!("{}%", summary.soh).into(),
+        temp: format_temp_c(summary.avg_temp).into(),
+        charge: summary_charge_text(summary).into(),
+        remain: pack_remain_text(
+            summary.charge_status,
+            summary.chg_full_min,
+            summary.dsg_empty_min,
+        )
+        .into(),
+        online: format_mask_ids(summary.online_mask).into(),
+        alarm: summary_alarm_text(summary).into(),
+    }
+}
+
+fn pack_detail_to_ui(pack: &PackLive) -> PackDetailView {
+    let Some(selected) = pack.selected.as_ref() else {
+        return PackDetailView {
+            open: false,
+            valid: false,
+            title: "".into(),
+            status: "".into(),
+            sn: "—".into(),
+            pack_id: "—".into(),
+            version: "—".into(),
+            soc: "—".into(),
+            voltage: "—".into(),
+            current: "—".into(),
+            soh: "—".into(),
+            temp: "—".into(),
+            charge: "—".into(),
+            remain: "—".into(),
+            cell_range: "—".into(),
+            temp_range: "—".into(),
+            capacity: "—".into(),
+            cycle: "—".into(),
+            energy: "—".into(),
+            relay: "—".into(),
+            protect: "—".into(),
+            cells: ModelRc::new(VecModel::from(Vec::<PackCellItem>::new())),
+            ntcs: ModelRc::new(VecModel::from(Vec::<PackCellItem>::new())),
+        };
+    };
+    let title = if selected.type_name.is_empty() {
+        "电池包".into()
+    } else {
+        selected.type_name.clone()
+    };
+    if !pack.detail_valid {
+        return PackDetailView {
+            open: true,
+            valid: false,
+            title: title.into(),
+            status: if pack.detail_status.is_empty() {
+                "正在读取电池包…".into()
+            } else {
+                pack.detail_status.clone().into()
+            },
+            sn: if selected.sn == 0 {
+                "—".into()
+            } else {
+                selected.sn.to_string().into()
+            },
+            pack_id: "—".into(),
+            version: "—".into(),
+            soc: "—".into(),
+            voltage: "—".into(),
+            current: "—".into(),
+            soh: "—".into(),
+            temp: "—".into(),
+            charge: "—".into(),
+            remain: "—".into(),
+            cell_range: "—".into(),
+            temp_range: "—".into(),
+            capacity: "—".into(),
+            cycle: "—".into(),
+            energy: "—".into(),
+            relay: "—".into(),
+            protect: "—".into(),
+            cells: ModelRc::new(VecModel::from(Vec::<PackCellItem>::new())),
+            ntcs: ModelRc::new(VecModel::from(Vec::<PackCellItem>::new())),
+        };
+    }
+    let detail = &pack.detail;
+    let sn = if detail.sn == 0 {
+        selected.sn.to_string()
+    } else {
+        detail.sn.to_string()
+    };
+    let type_name = if detail.type_name.is_empty() {
+        title
+    } else {
+        detail.type_name.clone()
+    };
+    PackDetailView {
+        open: true,
+        valid: true,
+        title: type_name.into(),
+        status: pack.detail_status.clone().into(),
+        sn: if sn == "0" { "—".into() } else { sn.into() },
+        pack_id: detail.pack_id.to_string().into(),
+        version: detail.software_text.clone().into(),
+        soc: format!("{}%", detail.soc).into(),
+        voltage: format_tenth(detail.voltage_x10, "V").into(),
+        current: format_tenth(detail.current_x10, "A").into(),
+        soh: format!("{}%", detail.soh).into(),
+        temp: format_temp_c(detail.avg_temp).into(),
+        charge: detail_charge_text(detail).into(),
+        remain: pack_remain_text(detail.charge_status, detail.chg_full_min, detail.dsg_empty_min)
+            .into(),
+        cell_range: cell_delta_text(detail).into(),
+        temp_range: temp_range_text(detail).into(),
+        capacity: format_capacity_ah(detail.capacity_mah).into(),
+        cycle: format!("{} 次", detail.cycle).into(),
+        energy: format!(
+            "累计充 {} · 累计放 {}",
+            format_energy_wh(detail.chg_energy_wh),
+            format_energy_wh(detail.dsg_energy_wh)
+        )
+        .into(),
+        relay: pack_relay_text(detail.relay).into(),
+        protect: pack_protect_text(detail).into(),
+        cells: ModelRc::new(VecModel::from(pack_cells_to_ui(detail))),
+        ntcs: ModelRc::new(VecModel::from(pack_ntcs_to_ui(detail))),
+    }
+}
+
+fn pack_cells_to_ui(detail: &crate::services::ble::modbus::PackDetail) -> Vec<PackCellItem> {
+    detail
+        .cells_mv
+        .iter()
+        .enumerate()
+        .map(|(i, mv)| {
+            let mark = if detail.min_cell_mv > 0 && *mv == detail.min_cell_mv {
+                1
+            } else if detail.max_cell_mv > 0 && *mv == detail.max_cell_mv {
+                2
+            } else {
+                0
+            };
+            PackCellItem {
+                label: format!("#{}", i + 1).into(),
+                value: format_cell_volt(*mv).into(),
+                mark,
+            }
+        })
+        .collect()
+}
+
+fn pack_ntcs_to_ui(detail: &crate::services::ble::modbus::PackDetail) -> Vec<PackCellItem> {
+    detail
+        .ntc_temps
+        .iter()
+        .enumerate()
+        .map(|(i, temp)| PackCellItem {
+            label: format!("NTC{}", i + 1).into(),
+            value: format_temp_c(*temp).into(),
+            mark: 0,
+        })
+        .collect()
+}
+
+fn sub_device_to_ui(index: usize, dev: &SubDevice) -> SubDeviceInfo {
     let type_name = sn_type_name(dev.dev_type);
     SubDeviceInfo {
+        index: index as i32,
         role: if dev.is_self { "本机".into() } else { "配件".into() },
         type_name: if type_name.is_empty() {
             "—".into()
@@ -692,6 +933,7 @@ fn sub_device_to_ui(dev: &SubDevice) -> SubDeviceInfo {
         status_text: dev.status_text().into(),
         online: dev.online(),
         alarm: dev.alarm() || dev.protect() || dev.bat_alarm(),
+        pack: dev.is_battery_pack(),
     }
 }
 
@@ -754,6 +996,23 @@ pub fn refresh_dashboard(ui: &MainWindow, dash: &DashboardData, output_busy: boo
     ui.set_ac_output_on(dash.ac_output_on);
     ui.set_dc_output_on(dash.dc_output_on);
     ui.set_output_control_busy(output_busy);
+
+    if dash.runtime_valid {
+        ui.set_dashboard_voltage_text(format_tenth(dash.voltage_x10, "V").into());
+        ui.set_dashboard_current_text(format_tenth(dash.current_x10, "A").into());
+        ui.set_dashboard_charge_text(charge_status_text(dash.charge_status).into());
+        let remain = match dash.charge_status {
+            1 => format!("充满 {}", format_remain_minutes(dash.chg_full_min)),
+            2 => format!("放空 {}", format_remain_minutes(dash.dsg_empty_min)),
+            _ => "—".into(),
+        };
+        ui.set_dashboard_remain_text(remain.into());
+    } else {
+        ui.set_dashboard_voltage_text("—".into());
+        ui.set_dashboard_current_text("—".into());
+        ui.set_dashboard_charge_text("—".into());
+        ui.set_dashboard_remain_text("—".into());
+    }
 }
 
 pub fn refresh_firmware(ui: &MainWindow, snap: &FirmwareSnapshot) {
