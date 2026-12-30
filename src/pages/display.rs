@@ -80,9 +80,13 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             .display
             .set_realtime(soc, minutes, energy, input, output, status);
         let ctx_flush = ctx_realtime.clone();
-        realtime_wait.start(TimerMode::SingleShot, Duration::from_millis(180), move || {
-            ctx_flush.display.flush_realtime(&ctx_flush.ble);
-        });
+        realtime_wait.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(180),
+            move || {
+                ctx_flush.display.flush_realtime(&ctx_flush.ble);
+            },
+        );
     });
 
     let settings_timer = Rc::new(Timer::default());
@@ -90,7 +94,18 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
     let ui_settings = ui.as_weak();
     let settings_wait = settings_timer.clone();
     ui.on_display_settings_edited(
-        move |year, month, day, hour, minute, second, work, money, outage, display_cfg, work_cfg, icons| {
+        move |year,
+              month,
+              day,
+              hour,
+              minute,
+              second,
+              work,
+              money,
+              outage,
+              display_cfg,
+              work_cfg,
+              icons| {
             let ui = ui_settings.unwrap();
             let (year, month, day, hour, minute, second) = if ui.get_display_follow_now() {
                 fill_clock(&ui);
@@ -126,9 +141,13 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
                 ctx_settings.display.force_timestamp(0);
             }
             let ctx_flush = ctx_settings.clone();
-            settings_wait.start(TimerMode::SingleShot, Duration::from_millis(180), move || {
-                ctx_flush.display.flush_settings(&ctx_flush.ble);
-            });
+            settings_wait.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(180),
+                move || {
+                    ctx_flush.display.flush_settings(&ctx_flush.ble);
+                },
+            );
         },
     );
 

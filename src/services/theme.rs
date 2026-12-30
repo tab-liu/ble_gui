@@ -108,7 +108,7 @@ fn detect_system_dark() -> bool {
 #[cfg(windows)]
 fn windows_system_dark() -> Option<bool> {
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE,
+        HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
     };
     use windows::core::w;
 
@@ -164,9 +164,8 @@ fn load_mode() -> Option<ThemeChoice> {
 }
 
 fn save_mode(mode: ThemeChoice) -> std::io::Result<()> {
-    let path = config_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录")
-    })?;
+    let path = config_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录"))?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

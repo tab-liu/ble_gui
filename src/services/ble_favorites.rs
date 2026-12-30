@@ -60,9 +60,8 @@ pub fn load() -> Vec<FavoriteDevice> {
 }
 
 pub fn save(devices: &[FavoriteDevice]) -> std::io::Result<()> {
-    let path = config_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录")
-    })?;
+    let path = config_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录"))?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -70,9 +69,8 @@ pub fn save(devices: &[FavoriteDevice]) -> std::io::Result<()> {
         version: CONFIG_VERSION,
         devices: devices.to_vec(),
     };
-    let text = toml::to_string_pretty(&cfg).map_err(|e| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, e)
-    })?;
+    let text = toml::to_string_pretty(&cfg)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     fs::write(path, text)
 }
 

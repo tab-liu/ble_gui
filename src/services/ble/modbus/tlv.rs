@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::rtu::{append_crc, verify_crc, FC_WRITE_MULTIPLE};
+use super::rtu::{FC_WRITE_MULTIPLE, append_crc, verify_crc};
 
 pub const REG_21000: u16 = 21000;
 pub const REG_IOT_STATUS: u16 = 3;
@@ -96,10 +96,7 @@ pub fn coalesce_contiguous_tl_reads(items: &[(u8, u16, u16)]) -> Vec<CoalescedTl
             if can_extend {
                 let block = current.as_mut().expect("can_extend");
                 let register_offset = block.spec.byte_len / 2;
-                block.spec.byte_len = block
-                    .spec
-                    .byte_len
-                    .saturating_add(count.saturating_mul(2));
+                block.spec.byte_len = block.spec.byte_len.saturating_add(count.saturating_mul(2));
                 block.members.push(CoalescedTlMember {
                     source_index: index,
                     register_offset,
@@ -438,10 +435,7 @@ mod tests {
             TlReadSpec::from_register(0, 100, 50),
             TlReadSpec::from_register(0, 2011, 2),
         ]);
-        assert!(
-            super::super::rtu::verify_crc(&frame),
-            "FC10 帧 CRC 无效",
-        );
+        assert!(super::super::rtu::verify_crc(&frame), "FC10 帧 CRC 无效",);
         // 旧实现（BE 字节对）在 reg2011 处发出 db 07，设备会解析成 0xDB07。
         assert_eq!(
             &frame[19..21],
@@ -466,10 +460,7 @@ mod tests {
         assert_eq!(batches[0].len(), MODBUS_TLV_MAX_ITEMS_PER_BATCH);
         assert_eq!(batches[1].len(), MODBUS_TLV_MAX_ITEMS_PER_BATCH);
         assert_eq!(batches[0][0].register_count(), 20);
-        assert_eq!(
-            tlv_batch_start_index(1),
-            MODBUS_TLV_MAX_ITEMS_PER_BATCH
-        );
+        assert_eq!(tlv_batch_start_index(1), MODBUS_TLV_MAX_ITEMS_PER_BATCH);
         assert_eq!(tlv_item_batch_index(MODBUS_TLV_MAX_ITEMS_PER_BATCH - 1), 0);
         assert_eq!(tlv_item_batch_index(MODBUS_TLV_MAX_ITEMS_PER_BATCH), 1);
     }

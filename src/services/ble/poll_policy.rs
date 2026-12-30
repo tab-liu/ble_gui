@@ -142,7 +142,11 @@ pub fn describe_poll_foreground(f: &PollForeground) -> String {
             slave_id,
             items,
         } => {
-            let kind = if *builtin { "设备配置·常用" } else { "设备配置·分组" };
+            let kind = if *builtin {
+                "设备配置·常用"
+            } else {
+                "设备配置·分组"
+            };
             describe_items(kind, *group_index, *slave_id, items)
         }
         PollForeground::ExternalDevices => "外部设备 · 21000 列表 + 电池包".into(),
@@ -162,10 +166,7 @@ fn describe_items(label: &str, index: usize, slave_id: u8, items: &[QueryPollIte
             } else {
                 String::new()
             };
-            let bit = i
-                .bit
-                .map(|b| format!(".b{b}"))
-                .unwrap_or_default();
+            let bit = i.bit.map(|b| format!(".b{b}")).unwrap_or_default();
             if let Some(addr) = i.protocol_address {
                 format!("{}→{addr}{bit}{len}", i.register_text)
             } else {

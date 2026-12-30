@@ -20,12 +20,15 @@ use crate::services::ble::modbus::{
     integer_debug_hex, parse_register_count, parse_scale, value_type_from_index,
     value_type_to_index,
 };
+use crate::services::modbus::QueryPollStatus;
 use crate::services::modbus_query_store;
 use crate::services::poll_sync::sync_poll_policy;
+use crate::state::query::{QUERY_PENDING_TEXT, tabs_to_schema};
 use crate::state::{AppContext, AppPage};
-use crate::state::query::{tabs_to_schema, QUERY_PENDING_TEXT};
-use crate::services::modbus::QueryPollStatus;
-use crate::ui::{DialogKind, MainWindow, ModbusDndApi, ModbusQueryItem, ModbusQueryLayoutRow, ModbusTab, QueryCardStatus, RegValueType};
+use crate::ui::{
+    DialogKind, MainWindow, ModbusDndApi, ModbusQueryItem, ModbusQueryLayoutRow, ModbusTab,
+    QueryCardStatus, RegValueType,
+};
 
 const CARD_WIDTH: f32 = 180.0;
 const CARD_HEIGHT: f32 = 124.0;
@@ -218,11 +221,7 @@ fn apply_query_result_fields(item: &mut ModbusQueryItem) {
     let hex = integer_debug_hex(
         &display,
         item.value_type,
-        if item.scale > 0 {
-            item.scale as u32
-        } else {
-            1
-        },
+        if item.scale > 0 { item.scale as u32 } else { 1 },
     );
     let font = result_font_size(display.chars().count());
     item.result_font_size = font;
@@ -318,7 +317,8 @@ pub fn apply_query_poll_results(ui: &MainWindow, ctx: &AppContext) {
         return;
     }
 
-    let crate::services::modbus::QueryPollTarget::ModbusQuery { tab_index } = snapshot.target else {
+    let crate::services::modbus::QueryPollTarget::ModbusQuery { tab_index } = snapshot.target
+    else {
         return;
     };
 
@@ -411,7 +411,8 @@ fn reset_all_query_runtime(ui: &MainWindow, ctx: &AppContext) {
             .collect();
         let mut changed = false;
         for item in &mut items_vec {
-            if item.status != QueryCardStatus::Pending || item.result.as_str() != QUERY_PENDING_TEXT {
+            if item.status != QueryCardStatus::Pending || item.result.as_str() != QUERY_PENDING_TEXT
+            {
                 crate::state::query::reset_item_runtime(item);
                 changed = true;
             }
@@ -557,7 +558,12 @@ fn parse_slave_id(text: &str) -> Result<u8, ()> {
     Ok(value as u8)
 }
 
-fn update_tab_items(ctx: &AppContext, ui: &MainWindow, tab_index: usize, items: Vec<ModbusQueryItem>) {
+fn update_tab_items(
+    ctx: &AppContext,
+    ui: &MainWindow,
+    tab_index: usize,
+    items: Vec<ModbusQueryItem>,
+) {
     let items = enrich_query_items(items);
     let st = ctx.state.borrow();
     if tab_index >= st.modbus_query.tabs.row_count() {
@@ -603,9 +609,8 @@ fn reorder_modbus_query(
     }
 
     let to_orig = to;
-    let mut items_vec: Vec<ModbusQueryItem> = (0..count)
-        .filter_map(|i| items.row_data(i))
-        .collect();
+    let mut items_vec: Vec<ModbusQueryItem> =
+        (0..count).filter_map(|i| items.row_data(i)).collect();
     let item = items_vec.remove(from);
     if to > from {
         to -= 1;
@@ -658,7 +663,10 @@ fn open_copy_dialog(ui: &MainWindow, ctx: &AppContext, src_tab: usize, src_items
             continue;
         }
         let tab = st.modbus_query.tabs.row_data(i).unwrap();
-        labels.push(SharedString::from(format!("{} · 从站 {}", tab.title, tab.slave_id)));
+        labels.push(SharedString::from(format!(
+            "{} · 从站 {}",
+            tab.title, tab.slave_id
+        )));
         targets.push(i);
     }
     if targets.is_empty() {
@@ -676,7 +684,8 @@ fn copy_queries_to_tab(ctx: &AppContext, ui: &MainWindow, target_tab: usize) {
     let st = ctx.state.borrow();
     let src_tab = st.modbus_query.pending_copy_src_tab as usize;
     let src_items = st.modbus_query.pending_copy_src_items.clone();
-    if src_tab >= st.modbus_query.tabs.row_count() || target_tab >= st.modbus_query.tabs.row_count() {
+    if src_tab >= st.modbus_query.tabs.row_count() || target_tab >= st.modbus_query.tabs.row_count()
+    {
         return;
     }
     let source_tab = st.modbus_query.tabs.row_data(src_tab).unwrap();
@@ -792,7 +801,12 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             return;
         }
         let ui = ui_weak.unwrap();
-        ctx_tabs.state.borrow_mut().modbus_query.grid_layout.tab_strip_width = width;
+        ctx_tabs
+            .state
+            .borrow_mut()
+            .modbus_query
+            .grid_layout
+            .tab_strip_width = width;
         sync_tab_strip_layout(&ui, &ctx_tabs);
     });
 
@@ -991,13 +1005,8 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         let mut items_vec: Vec<ModbusQueryItem> = (0..items.row_count())
             .filter_map(|i| items.row_data(i))
             .collect();
-        let item = new_pending_query_item(
-            &name,
-            &register,
-            value_type_index,
-            &register_count,
-            &scale,
-        );
+        let item =
+            new_pending_query_item(&name, &register, value_type_index, &register_count, &scale);
         if edit_idx >= 0 {
             let i = edit_idx as usize;
             if i >= items_vec.len() {
@@ -1091,7 +1100,12 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
     let ctx_copy_sel = ctx.clone();
     ui.on_copy_selected_modbus_query(move || {
         let ui = ui_weak.unwrap();
-        let selected = ctx_copy_sel.state.borrow().modbus_query.selected_indices.clone();
+        let selected = ctx_copy_sel
+            .state
+            .borrow()
+            .modbus_query
+            .selected_indices
+            .clone();
         if selected.is_empty() {
             return;
         }

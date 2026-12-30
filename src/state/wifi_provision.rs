@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use slint::VecModel;
 
 use crate::services::ble::modbus::{
-    disconnect_reason_text, parse_disconnect_reason, parse_link_status, parse_sta_ipv4,
     WIFI_POLL_DISCONNECT, WIFI_POLL_LINK, WIFI_POLL_SSID_NOW, WIFI_POLL_STA_IP,
+    disconnect_reason_text, parse_disconnect_reason, parse_link_status, parse_sta_ipv4,
 };
 use crate::services::modbus::QueryItemPollResult;
 use crate::services::wifi_cred_store;

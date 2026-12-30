@@ -6,10 +6,9 @@
 use slint::Model;
 
 use crate::services::ble::modbus::{
-    parse_register_address, parse_scale, BUILTIN_SETTINGS,
-    REG_LINK_STATUS, REG_LINK_STATUS_COUNT, REG_STA_IPV4, REG_STA_IPV4_COUNT, REG_WIFI_DISCONNECT,
-    REG_WIFI_SSID_NOW, REG_WIFI_SSID_NOW_COUNT, WIFI_POLL_DISCONNECT, WIFI_POLL_LINK,
-    WIFI_POLL_SSID_NOW, WIFI_POLL_STA_IP,
+    BUILTIN_SETTINGS, REG_LINK_STATUS, REG_LINK_STATUS_COUNT, REG_STA_IPV4, REG_STA_IPV4_COUNT,
+    REG_WIFI_DISCONNECT, REG_WIFI_SSID_NOW, REG_WIFI_SSID_NOW_COUNT, WIFI_POLL_DISCONNECT,
+    WIFI_POLL_LINK, WIFI_POLL_SSID_NOW, WIFI_POLL_STA_IP, parse_register_address, parse_scale,
 };
 use crate::services::ble::{PollForeground, QueryPollItemSpec};
 use crate::state::{AppContext, AppPage};
@@ -17,21 +16,19 @@ use crate::ui::{MainWindow, RegValueType};
 
 /// 根据当前页面与激活列表，更新 worker 的 [`PollForeground`]。
 pub fn sync_poll_policy(ui: &MainWindow, ctx: &AppContext) {
-    let foreground = if !ctx.ble.is_connected()
-        || ctx.firmware.is_running()
-        || ctx.ble.modbus_disabled()
-    {
-        PollForeground::None
-    } else {
-        match ctx.ble.ui_page() {
-            AppPage::Dashboard => PollForeground::Dashboard,
-            AppPage::Modbus => build_modbus_query_foreground(ui, ctx),
-            AppPage::DeviceConfig => build_device_config_foreground(ui, ctx),
-            AppPage::External => PollForeground::ExternalDevices,
-            AppPage::Fault => PollForeground::FaultAlarm,
-            AppPage::Firmware | AppPage::Display | AppPage::Screen => PollForeground::None,
-        }
-    };
+    let foreground =
+        if !ctx.ble.is_connected() || ctx.firmware.is_running() || ctx.ble.modbus_disabled() {
+            PollForeground::None
+        } else {
+            match ctx.ble.ui_page() {
+                AppPage::Dashboard => PollForeground::Dashboard,
+                AppPage::Modbus => build_modbus_query_foreground(ui, ctx),
+                AppPage::DeviceConfig => build_device_config_foreground(ui, ctx),
+                AppPage::External => PollForeground::ExternalDevices,
+                AppPage::Fault => PollForeground::FaultAlarm,
+                AppPage::Firmware | AppPage::Display | AppPage::Screen => PollForeground::None,
+            }
+        };
     ctx.ble.set_poll_foreground(foreground);
 }
 
@@ -41,12 +38,7 @@ fn build_modbus_query_foreground(ui: &MainWindow, ctx: &AppContext) -> PollForeg
     let Some(tab) = st.modbus_query.tabs.row_data(tab_index) else {
         return PollForeground::None;
     };
-    let slave_id = tab
-        .slave_id
-        .to_string()
-        .trim()
-        .parse::<u8>()
-        .unwrap_or(0);
+    let slave_id = tab.slave_id.to_string().trim().parse::<u8>().unwrap_or(0);
     let items_model = tab.items.clone();
     drop(st);
 
@@ -86,12 +78,7 @@ fn build_device_config_foreground(ui: &MainWindow, ctx: &AppContext) -> PollFore
     let Some(group) = st.device_config.groups.row_data(group_index) else {
         return PollForeground::None;
     };
-    let slave_id = group
-        .slave_id
-        .to_string()
-        .trim()
-        .parse::<u8>()
-        .unwrap_or(0);
+    let slave_id = group.slave_id.to_string().trim().parse::<u8>().unwrap_or(0);
     let builtin = group.builtin;
 
     if builtin {

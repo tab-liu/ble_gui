@@ -141,7 +141,7 @@ mod windows_imp {
 }
 
 #[cfg(windows)]
-pub use windows_imp::{request_throughput, ThroughputHold};
+pub use windows_imp::{ThroughputHold, request_throughput};
 
 #[cfg(not(windows))]
 pub struct ThroughputHold;

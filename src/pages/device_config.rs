@@ -19,11 +19,10 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::pages::wifi_provision;
 use crate::services::ble::modbus::{
-    bind_option_standalone_only, bind_trigger_field, builtin_bind_supported,
-    encode_write_value, enum_index_for_value, integer_debug_hex, is_parallel_ha1_device,
-    is_wifi_poll_index, parse_register_address, value_type_from_index, value_type_to_index,
-    BuiltinSettingDef,
-    BUILTIN_CONFIG_SLAVE_ID, BUILTIN_SETTINGS,
+    BUILTIN_CONFIG_SLAVE_ID, BUILTIN_SETTINGS, BuiltinSettingDef, bind_option_standalone_only,
+    bind_trigger_field, builtin_bind_supported, encode_write_value, enum_index_for_value,
+    integer_debug_hex, is_parallel_ha1_device, is_wifi_poll_index, parse_register_address,
+    value_type_from_index, value_type_to_index,
 };
 use crate::services::device_config_store;
 use crate::services::modbus::QueryPollTarget;
@@ -483,7 +482,11 @@ pub fn apply_config_poll_results(ui: &MainWindow, ctx: &AppContext) {
         let new_result: SharedString = r.result.clone().into();
         let new_hex = result_hex_for(&new_result, item.value_type);
         let keep_write_fail = item.status.as_str().contains("失败");
-        if item.awaiting || item.status != new_status || item.result != new_result || item.result_hex != new_hex {
+        if item.awaiting
+            || item.status != new_status
+            || item.result != new_result
+            || item.result_hex != new_hex
+        {
             item.awaiting = false;
             if !keep_write_fail {
                 item.status = new_status;
@@ -530,7 +533,9 @@ fn reset_config_readback(ui: &MainWindow, ctx: &AppContext) {
                             .map(|(_, value)| *value)
                             .unwrap_or("");
                         let enum_index = enum_index_for_value(default_write, def.enum_options);
-                        if item.write_value.as_str() != default_write || item.enum_index != enum_index {
+                        if item.write_value.as_str() != default_write
+                            || item.enum_index != enum_index
+                        {
                             item.write_value = default_write.into();
                             item.enum_index = enum_index;
                             changed = true;
@@ -592,7 +597,9 @@ fn parse_switch_on(text: &str) -> bool {
 }
 
 pub fn wire(ui: &MainWindow, ctx: &AppContext) {
-    ui.set_config_groups(ModelRc::new(ctx.state.borrow().device_config.groups.clone()));
+    ui.set_config_groups(ModelRc::new(
+        ctx.state.borrow().device_config.groups.clone(),
+    ));
     ui.set_active_config_group(ctx.initial_device_config_group);
     sync_active_to_ui(ui, ctx);
     ui.set_show_add_config_form(false);
@@ -919,17 +926,20 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             return;
         };
 
-        let slave_id = slave_id_text
-            .to_string()
-            .trim()
-            .parse::<u8>()
-            .unwrap_or(0);
+        let slave_id = slave_id_text.to_string().trim().parse::<u8>().unwrap_or(0);
         let address = match parse_register_address(&item.register.to_string()) {
             Ok(a) => a,
             Err(err) => {
                 item.awaiting = false;
                 item.status = err.into();
-                write_group_items(&ctx_write, group_index, slave_id_text, title, builtin, items);
+                write_group_items(
+                    &ctx_write,
+                    group_index,
+                    slave_id_text,
+                    title,
+                    builtin,
+                    items,
+                );
                 sync_active_to_ui(&ui, &ctx_write);
                 return;
             }
@@ -944,7 +954,14 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             Err(err) => {
                 item.awaiting = false;
                 item.status = err.into();
-                write_group_items(&ctx_write, group_index, slave_id_text, title, builtin, items);
+                write_group_items(
+                    &ctx_write,
+                    group_index,
+                    slave_id_text,
+                    title,
+                    builtin,
+                    items,
+                );
                 sync_active_to_ui(&ui, &ctx_write);
                 return;
             }
@@ -1032,8 +1049,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         let write_text = item.write_value.to_string();
         if def.id == "device_bind" {
             let snap = ctx_builtin_write.ble.snapshot();
-            if bind_option_standalone_only(&write_text)
-                && is_parallel_ha1_device(&snap.device_name)
+            if bind_option_standalone_only(&write_text) && is_parallel_ha1_device(&snap.device_name)
             {
                 item.awaiting = false;
                 item.status = "并机(HA1)设备不支持设备绑定".into();

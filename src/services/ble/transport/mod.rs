@@ -159,9 +159,9 @@ impl ModbusRxAssembler {
     }
 
     fn push_encrypted(&mut self, data: &[u8]) -> io::Result<()> {
-        let key = self.shared_key.ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "缺少 ECDH 共享密钥")
-        })?;
+        let key = self
+            .shared_key
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "缺少 ECDH 共享密钥"))?;
         if self.ota_verbose && data.len() <= 48 {
             log::warn!(
                 target: "ble_gui::transport",
@@ -184,8 +184,7 @@ impl ModbusRxAssembler {
                 }
                 break;
             }
-            let plain_length =
-                ((self.buffer[0] as usize) << 8) | (self.buffer[1] as usize);
+            let plain_length = ((self.buffer[0] as usize) << 8) | (self.buffer[1] as usize);
             if plain_length == 0 || plain_length > 4096 {
                 log::warn!(
                     target: "ble_gui::transport",

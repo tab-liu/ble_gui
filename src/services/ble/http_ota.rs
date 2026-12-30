@@ -13,21 +13,22 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::services::firmware::http_cmd::{
-    build_http_ota_cmd_json, build_http_ota_frame, check_http_lan, format_not_same_lan, HttpNetCheck,
+    HttpNetCheck, build_http_ota_cmd_json, build_http_ota_frame, check_http_lan,
+    format_not_same_lan,
 };
 use crate::services::firmware::lan::list_local_ipv4;
 use crate::services::firmware::{HttpOtaJob, SharedOtaLive};
 use crate::services::modbus::SharedModbusLive;
 
 use super::modbus::{
-    build_read_holding, parse_link_status_regs, parse_sta_ipv4_regs, DEFAULT_SLAVE_ID,
-    REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT,
+    DEFAULT_SLAVE_ID, REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT, build_read_holding,
+    parse_link_status_regs, parse_sta_ipv4_regs,
 };
 use super::ota::{
-    cancelled, dist_started, fail, is_iot_self_upgrade, pick_distribution_slot, publish, send_air,
-    succeed, wait_ota_distribution, DistOutcome, OTA_DIST_COUNT, OTA_DIST_REG,
+    DistOutcome, OTA_DIST_COUNT, OTA_DIST_REG, cancelled, dist_started, fail, is_iot_self_upgrade,
+    pick_distribution_slot, publish, send_air, succeed, wait_ota_distribution,
 };
-use super::poll::{modbus_read, ModbusGate};
+use super::poll::{ModbusGate, modbus_read};
 use super::protocol::ProtocolSession;
 
 const GET_WAIT: Duration = Duration::from_secs(8);
@@ -96,7 +97,13 @@ pub async fn run_http_ota(
     }
 
     let _guard = gate.lock().await;
-    publish(ota, ui, "HTTP 升级：确认设备与电脑在同一网络", Some(0), Some(0));
+    publish(
+        ota,
+        ui,
+        "HTTP 升级：确认设备与电脑在同一网络",
+        Some(0),
+        Some(0),
+    );
     let (local_ip, device_ip) = match resolve_http_lan(
         protocol,
         write_tx,
@@ -116,7 +123,11 @@ pub async fn run_http_ota(
     let listener = match TcpListener::bind(bind).await {
         Ok(l) => l,
         Err(err) => {
-            fail(ota, ui, format!("无法在 {ip} 上启动 HTTP 服务：{err}", ip = local_ip));
+            fail(
+                ota,
+                ui,
+                format!("无法在 {ip} 上启动 HTTP 服务：{err}", ip = local_ip),
+            );
             return;
         }
     };
@@ -165,7 +176,13 @@ pub async fn run_http_ota(
         accept_loop(listener, server_state).await;
     });
 
-    publish(ota, ui, "HTTP 升级：已启动本机服务，正在下发升级命令", Some(0), Some(0));
+    publish(
+        ota,
+        ui,
+        "HTTP 升级：已启动本机服务，正在下发升级命令",
+        Some(0),
+        Some(0),
+    );
     if send_air(protocol, write_tx, &frame, "HTTP-00-09")
         .await
         .is_err()
@@ -223,13 +240,7 @@ pub async fn run_http_ota(
         }
 
         if started {
-            publish(
-                ota,
-                ui,
-                format!("HTTP 下载：{pc}%"),
-                Some(pc),
-                Some(0),
-            );
+            publish(ota, ui, format!("HTTP 下载：{pc}%"), Some(pc), Some(0));
         }
 
         if started && (state.completed.load(Ordering::Acquire) || sent >= file_len) {
@@ -264,9 +275,14 @@ pub async fn run_http_ota(
         return;
     }
 
-    publish(ota, ui, "设备内部传输：等待 IOT 分发进度", Some(100), Some(0));
-    match wait_ota_distribution(protocol, write_tx, ota, ui, slave_id, job.firmware_type).await
-    {
+    publish(
+        ota,
+        ui,
+        "设备内部传输：等待 IOT 分发进度",
+        Some(100),
+        Some(0),
+    );
+    match wait_ota_distribution(protocol, write_tx, ota, ui, slave_id, job.firmware_type).await {
         DistOutcome::Success { stage: path } => {
             state.request_stop();
             let _ = server.await;
@@ -396,11 +412,7 @@ async fn finish_iot_after_download(
                     if found.progress >= 100 {
                         state.request_stop();
                         let _ = server.await;
-                        succeed(
-                            ota,
-                            ui,
-                            "升级成功：HTTP 下载完成，设备即将重启".into(),
-                        );
+                        succeed(ota, ui, "升级成功：HTTP 下载完成，设备即将重启".into());
                         return;
                     }
                     publish(
@@ -416,22 +428,14 @@ async fn finish_iot_after_download(
                 warn!(target: "ble_gui::ota", "IOT HTTP 升级后读 720 失败，视为设备重启：{err}");
                 state.request_stop();
                 let _ = server.await;
-                succeed(
-                    ota,
-                    ui,
-                    "升级成功：HTTP 下载完成，设备即将重启".into(),
-                );
+                succeed(ota, ui, "升级成功：HTTP 下载完成，设备即将重启".into());
                 return;
             }
         }
         if tokio::time::Instant::now() >= deadline {
             state.request_stop();
             let _ = server.await;
-            succeed(
-                ota,
-                ui,
-                "升级成功：HTTP 下载完成，设备即将重启".into(),
-            );
+            succeed(ota, ui, "升级成功：HTTP 下载完成，设备即将重启".into());
             return;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -497,7 +501,8 @@ async fn handle_client(mut stream: TcpStream, peer: std::net::IpAddr, state: &Ht
     let mut parts = first.split_whitespace();
     let method = parts.next().unwrap_or("");
     let req_path = parts.next().unwrap_or("");
-    if req_path != state.path && req_path.trim_start_matches('/') != state.path.trim_start_matches('/')
+    if req_path != state.path
+        && req_path.trim_start_matches('/') != state.path.trim_start_matches('/')
     {
         let _ = stream
             .write_all(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")

@@ -27,7 +27,10 @@
 /// DispHost 屏幕服务上的一次操作。
 pub enum DisplayHostOp {
     ReadMac,
-    WriteRecord { kind: u8, plain: [u8; 16] },
+    WriteRecord {
+        kind: u8,
+        plain: [u8; 16],
+    },
     Control(u8),
     /// 控制特征两字节：`0x85` 加命令，1 绑定，2 解绑。
     FastMatch(u8),
@@ -39,28 +42,28 @@ pub enum DisplayHostReply {
     Ack,
 }
 
+mod conn_opt;
 mod crypto;
+mod http_ota;
 mod link_log;
 pub mod modbus;
+mod ota;
 mod poll;
 mod poll_executor;
 mod poll_policy;
 mod protocol;
-mod ota;
-mod http_ota;
+mod radio;
 pub(crate) mod runtime;
 mod state;
 mod target;
 mod transport;
 mod uuids;
-mod worker;
-mod conn_opt;
 mod win_name;
-mod radio;
+mod worker;
 
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::rc::Rc;
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -71,10 +74,10 @@ use runtime::TokioRuntime;
 use state::{BleInner, LinkPhase, SharedBleState};
 use worker::{BleCommand, worker_main};
 
-pub use modbus::{REG_AC_OUTPUT, REG_DC_OUTPUT};
 pub use crate::ui::AppPage;
+pub use modbus::{REG_AC_OUTPUT, REG_DC_OUTPUT};
 pub use poll_policy::{
-    ensure_dashboard_poll_if_idle, notify_poll, PollForeground, QueryPollItemSpec,
+    PollForeground, QueryPollItemSpec, ensure_dashboard_poll_if_idle, notify_poll,
 };
 pub use state::{BleScanEntry, BleSnapshot, ScanLinkHint, ScreenHostView};
 
@@ -171,11 +174,19 @@ impl BleService {
 
     /// 记录 UI 当前页面（worker 连接就绪时用于默认轮询目标）。
     pub fn set_ui_page(&self, page: AppPage) {
-        self.inner.poll_policy.lock().expect("poll policy lock").ui_page = page;
+        self.inner
+            .poll_policy
+            .lock()
+            .expect("poll policy lock")
+            .ui_page = page;
     }
 
     pub fn ui_page(&self) -> AppPage {
-        self.inner.poll_policy.lock().expect("poll policy lock").ui_page
+        self.inner
+            .poll_policy
+            .lock()
+            .expect("poll policy lock")
+            .ui_page
     }
 
     pub fn modbus_disabled(&self) -> bool {
@@ -196,11 +207,7 @@ impl BleService {
     }
 
     pub fn snapshot(&self) -> BleSnapshot {
-        self.inner
-            .state
-            .lock()
-            .expect("ble state lock")
-            .snapshot()
+        self.inner.state.lock().expect("ble state lock").snapshot()
     }
 
     pub fn shared_state(&self) -> SharedBleState {
@@ -280,7 +287,10 @@ impl BleService {
     }
 
     pub fn write_register(&self, address: u16, value: u16) {
-        let _ = self.inner.cmd_tx.send(BleCommand::WriteRegister { address, value });
+        let _ = self
+            .inner
+            .cmd_tx
+            .send(BleCommand::WriteRegister { address, value });
     }
 
     pub fn write_holding(

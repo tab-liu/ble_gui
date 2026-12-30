@@ -8,15 +8,14 @@ use log::warn;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::services::ble::modbus::{
-    encode_write_value, sta_enable_word, RegisterFieldPatch,
-    BUILTIN_CONFIG_SLAVE_ID, REG_WIFI_ON_OFF,
-    REG_WIFI_STA_ENABLE, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT, REG_WIFI_STA_SSID,
-    REG_WIFI_STA_SSID_COUNT, WIFI_PASSWORD_MAX_BYTES, WIFI_SSID_MAX_BYTES,
+    BUILTIN_CONFIG_SLAVE_ID, REG_WIFI_ON_OFF, REG_WIFI_STA_ENABLE, REG_WIFI_STA_PASSWORD,
+    REG_WIFI_STA_PASSWORD_COUNT, REG_WIFI_STA_SSID, REG_WIFI_STA_SSID_COUNT, RegisterFieldPatch,
+    WIFI_PASSWORD_MAX_BYTES, WIFI_SSID_MAX_BYTES, encode_write_value, sta_enable_word,
 };
 use crate::services::modbus::QueryItemPollResult;
 use crate::services::{wifi_cred_store, wifi_scan};
-use crate::state::wifi_provision::WifiProvisionPhase;
 use crate::state::AppContext;
+use crate::state::wifi_provision::WifiProvisionPhase;
 use crate::ui::{MainWindow, RegValueType, WifiSavedNetwork, WifiScanAp};
 
 /// 配网正在等 WiFi 或云端时，超时只跟墙上时钟有关，需要周期推进。
@@ -30,11 +29,7 @@ pub fn wifi_phase_needs_clock(ctx: &AppContext) -> bool {
 pub fn tick_wifi_provision(ui: &MainWindow, ctx: &AppContext) {
     {
         let connected = ctx.ble.is_connected();
-        ctx.state
-            .borrow_mut()
-            .device_config
-            .wifi
-            .advance(connected);
+        ctx.state.borrow_mut().device_config.wifi.advance(connected);
     }
     if ui.get_current_page() == crate::ui::AppPage::DeviceConfig {
         refresh_wifi_status(ui, ctx);
@@ -42,20 +37,12 @@ pub fn tick_wifi_provision(ui: &MainWindow, ctx: &AppContext) {
 }
 
 pub fn apply_wifi_poll_item(ctx: &AppContext, r: &QueryItemPollResult) {
-    ctx.state
-        .borrow_mut()
-        .device_config
-        .wifi
-        .apply_poll_item(r);
+    ctx.state.borrow_mut().device_config.wifi.apply_poll_item(r);
 }
 
 pub fn advance_wifi_phase(ctx: &AppContext) {
     let connected = ctx.ble.is_connected();
-    ctx.state
-        .borrow_mut()
-        .device_config
-        .wifi
-        .advance(connected);
+    ctx.state.borrow_mut().device_config.wifi.advance(connected);
 }
 
 pub fn refresh_wifi_status(ui: &MainWindow, ctx: &AppContext) {
@@ -63,88 +50,87 @@ pub fn refresh_wifi_status(ui: &MainWindow, ctx: &AppContext) {
     let st = ctx.state.borrow();
     let wifi = &st.device_config.wifi;
     let phase = wifi.phase;
-    let (
-        wifi_ok,
-        wifi_pending,
-        cloud_ok,
-        cloud_pending,
-        wifi_label,
-        cloud_label,
-        hint,
-    ): (bool, bool, bool, bool, SharedString, SharedString, String) = if !connected {
-            (
-                false,
-                false,
-                false,
-                false,
-                "WiFi 未连接".into(),
-                "服务器未连接".into(),
-                String::new(),
-            )
-        } else {
-            match phase {
-                WifiProvisionPhase::Failed => {
-                    let wifi_failed = !wifi.wifi_sta && !wifi.hint.is_empty();
-                    let cloud_failed = wifi.wifi_sta && !wifi.mqtt;
-                    (
-                        wifi.wifi_sta,
-                        false,
-                        wifi.mqtt,
-                        false,
-                        if wifi_failed {
+    let (wifi_ok, wifi_pending, cloud_ok, cloud_pending, wifi_label, cloud_label, hint): (
+        bool,
+        bool,
+        bool,
+        bool,
+        SharedString,
+        SharedString,
+        String,
+    ) = if !connected {
+        (
+            false,
+            false,
+            false,
+            false,
+            "WiFi 未连接".into(),
+            "服务器未连接".into(),
+            String::new(),
+        )
+    } else {
+        match phase {
+            WifiProvisionPhase::Failed => {
+                let wifi_failed = !wifi.wifi_sta && !wifi.hint.is_empty();
+                let cloud_failed = wifi.wifi_sta && !wifi.mqtt;
+                (
+                    wifi.wifi_sta,
+                    false,
+                    wifi.mqtt,
+                    false,
+                    if wifi_failed {
+                        wifi.hint.clone().into()
+                    } else if wifi.wifi_sta {
+                        "WiFi 已连接".into()
+                    } else {
+                        "WiFi 未连接".into()
+                    },
+                    if wifi.mqtt {
+                        "服务器已连接".into()
+                    } else if cloud_failed {
+                        if wifi.hint.is_empty() {
+                            "云端连接超时".into()
+                        } else {
                             wifi.hint.clone().into()
-                        } else if wifi.wifi_sta {
-                            "WiFi 已连接".into()
-                        } else {
-                            "WiFi 未连接".into()
-                        },
-                        if wifi.mqtt {
-                            "服务器已连接".into()
-                        } else if cloud_failed {
-                            if wifi.hint.is_empty() {
-                                "云端连接超时".into()
-                            } else {
-                                wifi.hint.clone().into()
-                            }
-                        } else {
-                            "服务器未连接".into()
-                        },
-                        String::new(),
-                    )
-                }
-                WifiProvisionPhase::ConnectingWifi
-                | WifiProvisionPhase::ConnectingCloud
-                | WifiProvisionPhase::Idle
-                | WifiProvisionPhase::Success => {
-                    let wifi_ok = wifi.wifi_sta;
-                    let cloud_ok = wifi.mqtt;
-                    let wifi_pending =
-                        matches!(phase, WifiProvisionPhase::ConnectingWifi) && !wifi_ok;
-                    let cloud_pending = wifi_ok && !cloud_ok;
-                    (
-                        wifi_ok,
-                        wifi_pending,
-                        cloud_ok,
-                        cloud_pending,
-                        if wifi_pending {
-                            "正在连接 WiFi…".into()
-                        } else if wifi_ok {
-                            "WiFi 已连接".into()
-                        } else {
-                            "WiFi 未连接".into()
-                        },
-                        if cloud_ok {
-                            "服务器已连接".into()
-                        } else if cloud_pending {
-                            "正在连接云端…".into()
-                        } else {
-                            "服务器未连接".into()
-                        },
-                        String::new(),
-                    )
-                }
+                        }
+                    } else {
+                        "服务器未连接".into()
+                    },
+                    String::new(),
+                )
             }
-        };
+            WifiProvisionPhase::ConnectingWifi
+            | WifiProvisionPhase::ConnectingCloud
+            | WifiProvisionPhase::Idle
+            | WifiProvisionPhase::Success => {
+                let wifi_ok = wifi.wifi_sta;
+                let cloud_ok = wifi.mqtt;
+                let wifi_pending = matches!(phase, WifiProvisionPhase::ConnectingWifi) && !wifi_ok;
+                let cloud_pending = wifi_ok && !cloud_ok;
+                (
+                    wifi_ok,
+                    wifi_pending,
+                    cloud_ok,
+                    cloud_pending,
+                    if wifi_pending {
+                        "正在连接 WiFi…".into()
+                    } else if wifi_ok {
+                        "WiFi 已连接".into()
+                    } else {
+                        "WiFi 未连接".into()
+                    },
+                    if cloud_ok {
+                        "服务器已连接".into()
+                    } else if cloud_pending {
+                        "正在连接云端…".into()
+                    } else {
+                        "服务器未连接".into()
+                    },
+                    String::new(),
+                )
+            }
+        }
+    };
     let current_ssid = if connected && wifi.wifi_sta {
         let mut extra = String::new();
         if !wifi.ssid_now.is_empty() {
@@ -249,25 +235,21 @@ fn apply_wifi_credentials(ui: &MainWindow, ctx: &AppContext) {
         return;
     }
 
-    let ssid_regs = match encode_write_value(&ssid, RegValueType::Text, REG_WIFI_STA_SSID_COUNT)
-    {
+    let ssid_regs = match encode_write_value(&ssid, RegValueType::Text, REG_WIFI_STA_SSID_COUNT) {
         Ok(v) => v,
         Err(err) => {
             ui.set_wifi_hint(err.into());
             return;
         }
     };
-    let password_regs = match encode_write_value(
-        &password,
-        RegValueType::Text,
-        REG_WIFI_STA_PASSWORD_COUNT,
-    ) {
-        Ok(v) => v,
-        Err(err) => {
-            ui.set_wifi_hint(err.into());
-            return;
-        }
-    };
+    let password_regs =
+        match encode_write_value(&password, RegValueType::Text, REG_WIFI_STA_PASSWORD_COUNT) {
+            Ok(v) => v,
+            Err(err) => {
+                ui.set_wifi_hint(err.into());
+                return;
+            }
+        };
 
     ctx.ble.write_holding(
         BUILTIN_CONFIG_SLAVE_ID,
@@ -387,7 +369,13 @@ pub fn wire_wifi(ui: &MainWindow, ctx: &AppContext) {
             return;
         };
         let ssid = ap.ssid.clone();
-        let saved = ctx_pick_scan.state.borrow().device_config.wifi.saved.clone();
+        let saved = ctx_pick_scan
+            .state
+            .borrow()
+            .device_config
+            .wifi
+            .saved
+            .clone();
         let saved_pwd = (0..saved.row_count())
             .filter_map(|i| saved.row_data(i))
             .find(|n| n.ssid == ssid)

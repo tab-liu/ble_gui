@@ -202,11 +202,7 @@ pub struct ModbusLive {
 }
 
 /// 记录一次写操作结果，供界面提示成功或失败。
-pub fn record_write_result(
-    live: &SharedModbusLive,
-    address: u16,
-    result: &Result<(), String>,
-) {
+pub fn record_write_result(live: &SharedModbusLive, address: u16, result: &Result<(), String>) {
     if let Ok(mut inner) = live.lock() {
         inner.write_busy = false;
         inner.write_seq = inner.write_seq.wrapping_add(1);

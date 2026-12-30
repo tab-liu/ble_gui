@@ -255,12 +255,19 @@ mod tests {
 
         let mut connected = packed;
         connected[0..2].copy_from_slice(&pack_prefix(true, true).to_le_bytes());
-        assert!(open_screen_mfg(COMPANY_ID, &connected).unwrap().host_connected);
+        assert!(
+            open_screen_mfg(COMPANY_ID, &connected)
+                .unwrap()
+                .host_connected
+        );
 
         let mut plain_frame = packed;
         plain_frame[0..2].copy_from_slice(&pack_prefix(false, false).to_le_bytes());
         plain_frame[8..].copy_from_slice(&plain);
-        assert_eq!(open_screen_mfg(COMPANY_ID, &plain_frame).unwrap().plain, plain);
+        assert_eq!(
+            open_screen_mfg(COMPANY_ID, &plain_frame).unwrap().plain,
+            plain
+        );
 
         let mut legacy = packed;
         legacy[0] = 0xF0;

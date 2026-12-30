@@ -57,13 +57,10 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
     ui.on_firmware_start(move || {
         let ui = ui_weak.unwrap();
         let snap = ctx_start.ble.snapshot();
-        if let Some(job) = ctx_start
-            .firmware
-            .begin_upgrade(
-                snap.connected,
-                snap.encryption_ready || ctx_start.ble.modbus_disabled(),
-            )
-        {
+        if let Some(job) = ctx_start.firmware.begin_upgrade(
+            snap.connected,
+            snap.encryption_ready || ctx_start.ble.modbus_disabled(),
+        ) {
             ctx_start.ble.start_ota(job);
         }
         refresh(&ui, &ctx_start);

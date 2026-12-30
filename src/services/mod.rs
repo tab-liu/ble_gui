@@ -18,9 +18,9 @@
 
 pub mod ble;
 pub mod ble_favorites;
-pub mod display;
 pub mod config_dir;
 pub mod device_config_store;
+pub mod display;
 pub mod firmware;
 pub mod modbus;
 pub mod modbus_catalog;

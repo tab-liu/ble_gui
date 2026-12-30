@@ -278,7 +278,9 @@ fn parse_ti16(data: &[u8]) -> Option<FirmwareInfo> {
 }
 
 fn u16le(data: &[u8], offset: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(data.get(offset..offset + 2)?.try_into().ok()?))
+    Some(u16::from_le_bytes(
+        data.get(offset..offset + 2)?.try_into().ok()?,
+    ))
 }
 
 fn ascii_trim(bytes: &[u8]) -> String {
@@ -286,9 +288,7 @@ fn ascii_trim(bytes: &[u8]) -> String {
         .iter()
         .position(|&b| b == 0 || b == 0xFF)
         .unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end])
-        .trim()
-        .to_string()
+    String::from_utf8_lossy(&bytes[..end]).trim().to_string()
 }
 
 /// ESP-IDF 镜像头首字节。
@@ -335,9 +335,9 @@ fn find_esp_app(data: &[u8]) -> Option<usize> {
     if esp_app_at(data, 0) {
         return Some(0);
     }
-    find_u32_le(data, ESP_APP_DESC_MAGIC).into_iter().find(|hit| {
-        *hit >= ESP_APP_DESC_STD_OFF && esp_app_at(data, hit - ESP_APP_DESC_STD_OFF)
-    })
+    find_u32_le(data, ESP_APP_DESC_MAGIC)
+        .into_iter()
+        .find(|hit| *hit >= ESP_APP_DESC_STD_OFF && esp_app_at(data, hit - ESP_APP_DESC_STD_OFF))
 }
 
 fn esp_app_at(data: &[u8], off: usize) -> bool {
@@ -361,9 +361,9 @@ fn parse_le5010(data: &[u8]) -> Option<FirmwareInfo> {
     }
     let version = marker.map(|off| le5010_version(data, off)).unwrap_or(0);
     let parse_source = match (vector, marker) {
-        (Some((sp, reset)), Some(off)) => format!(
-            "LE5010 向量表 SP=0x{sp:08X} RESET=0x{reset:08X}，LS5010_module @ 0x{off:X}"
-        ),
+        (Some((sp, reset)), Some(off)) => {
+            format!("LE5010 向量表 SP=0x{sp:08X} RESET=0x{reset:08X}，LS5010_module @ 0x{off:X}")
+        }
         (Some((sp, reset)), None) => {
             format!("LE5010 向量表 SP=0x{sp:08X} RESET=0x{reset:08X}")
         }
@@ -528,7 +528,10 @@ fn find_all(data: &[u8], needle: &[u8]) -> Vec<usize> {
     let mut hits = Vec::new();
     let mut start = 0;
     while start + needle.len() <= data.len() {
-        if let Some(rel) = data[start..].windows(needle.len()).position(|w| w == needle) {
+        if let Some(rel) = data[start..]
+            .windows(needle.len())
+            .position(|w| w == needle)
+        {
             let abs = start + rel;
             hits.push(abs);
             start = abs + 1;

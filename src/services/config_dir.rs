@@ -29,6 +29,9 @@ mod tests {
         let Some(dir) = config_dir() else {
             return;
         };
-        assert_eq!(config_file("modbus_query.toml").as_deref(), Some(dir.join("modbus_query.toml").as_path()));
+        assert_eq!(
+            config_file("modbus_query.toml").as_deref(),
+            Some(dir.join("modbus_query.toml").as_path())
+        );
     }
 }

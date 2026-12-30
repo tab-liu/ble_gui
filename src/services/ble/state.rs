@@ -228,7 +228,8 @@ impl BleInner {
         });
         // 列表里已经没有这台主机时，适配器 properties 里往往还是关掉广播前的最后一包。
         // 原文相同就不要新建，否则删掉后会马上冒出一条只带着最后那个记录（常见是 0x80）的主机。
-        if idx.is_none() && self.screen_last_frames.get(&frame_key).map(Vec::as_slice) == Some(frame)
+        if idx.is_none()
+            && self.screen_last_frames.get(&frame_key).map(Vec::as_slice) == Some(frame)
         {
             return false;
         }
@@ -484,8 +485,22 @@ mod tests {
     #[test]
     fn upsert_merges_same_mac_with_different_separators() {
         let mut inner = BleInner::default();
-        inner.upsert_advertisement("A", "aa-bb-cc-dd-ee-ff", -60, true, ScanLinkHint::Available, true);
-        inner.upsert_advertisement("B", "AA:BB:CC:DD:EE:FF", -55, true, ScanLinkHint::Available, true);
+        inner.upsert_advertisement(
+            "A",
+            "aa-bb-cc-dd-ee-ff",
+            -60,
+            true,
+            ScanLinkHint::Available,
+            true,
+        );
+        inner.upsert_advertisement(
+            "B",
+            "AA:BB:CC:DD:EE:FF",
+            -55,
+            true,
+            ScanLinkHint::Available,
+            true,
+        );
         assert_eq!(inner.scan_devices.len(), 1);
         assert_eq!(inner.scan_devices[0].name, "B");
         assert_eq!(inner.scan_devices[0].rssi, -55);
@@ -495,7 +510,15 @@ mod tests {
     fn screen_host_uses_name_from_the_other_advertisement() {
         let mut inner = BleInner::default();
         assert!(!inner.remember_adv_name("AA:BB:CC:DD:EE:FF", "DispHost"));
-        inner.note_screen_adv("aa:bb:cc:dd:ee:ff", "", -25, true, 0x80, [0; 16], b"frame-1");
+        inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:ff",
+            "",
+            -25,
+            true,
+            0x80,
+            [0; 16],
+            b"frame-1",
+        );
         let hosts = inner.screen_host_views();
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].name, "DispHost");
@@ -506,19 +529,51 @@ mod tests {
     #[test]
     fn repeated_screen_frame_does_not_refresh_that_host() {
         let mut inner = BleInner::default();
-        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-a");
-        inner.note_screen_adv("aa:bb:cc:dd:ee:02", "B", -30, false, 0x80, [2; 16], b"pkt-b");
+        inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:01",
+            "A",
+            -20,
+            false,
+            0x80,
+            [1; 16],
+            b"pkt-a",
+        );
+        inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:02",
+            "B",
+            -30,
+            false,
+            0x80,
+            [2; 16],
+            b"pkt-b",
+        );
         let old = Instant::now() - Duration::from_secs(25);
         inner.screen_hosts[0].seen = old;
         let other = inner.screen_hosts[1].seen;
-        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-a");
+        inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:01",
+            "A",
+            -20,
+            false,
+            0x80,
+            [1; 16],
+            b"pkt-a",
+        );
         assert_eq!(inner.screen_hosts[0].seen, old);
         assert_eq!(inner.screen_hosts[0].realtime_seq, 2);
         assert_eq!(inner.screen_hosts[0].realtime_fresh_seq, 1);
         assert_eq!(inner.screen_hosts[1].seen, other);
         assert_eq!(inner.screen_hosts[1].realtime_seq, 1);
         assert_eq!(inner.screen_hosts[1].realtime_fresh_seq, 1);
-        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -18, false, 0x80, [3; 16], b"pkt-a2");
+        inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:01",
+            "A",
+            -18,
+            false,
+            0x80,
+            [3; 16],
+            b"pkt-a2",
+        );
         assert_eq!(inner.screen_hosts[0].realtime_seq, 3);
         assert_eq!(inner.screen_hosts[0].realtime_fresh_seq, 2);
         assert!(inner.screen_hosts[0].seen > old);
@@ -528,7 +583,15 @@ mod tests {
     #[test]
     fn pruned_host_is_not_revived_by_the_cached_frame() {
         let mut inner = BleInner::default();
-        inner.note_screen_adv("aa:bb:cc:dd:ee:01", "A", -20, false, 0x80, [1; 16], b"pkt-80");
+        inner.note_screen_adv(
+            "aa:bb:cc:dd:ee:01",
+            "A",
+            -20,
+            false,
+            0x80,
+            [1; 16],
+            b"pkt-80",
+        );
         inner.screen_hosts[0].seen = Instant::now() - Duration::from_secs(61);
         assert!(inner.prune_stale_screen_hosts(SCREEN_HOST_STALE_AFTER));
         assert!(inner.screen_hosts.is_empty());

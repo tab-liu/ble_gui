@@ -6,15 +6,15 @@ use std::io;
 
 use md5::{Digest, Md5};
 use p256::ecdh::diffie_hellman;
-use p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey, VerifyingKey};
-use p256::elliptic_curve::sec1::{Sec1Point, ToSec1Point};
+use p256::ecdsa::{Signature, SigningKey, VerifyingKey, signature::hazmat::PrehashSigner};
 use p256::elliptic_curve::Generate;
+use p256::elliptic_curve::sec1::{Sec1Point, ToSec1Point};
 use p256::{PublicKey, SecretKey};
 use sha2::Sha256;
 
 use super::crypto::{
-    aes_cbc, encrypt_business_packet, trim_zero, zero_pad, PRIVATE_KEY_L1, PUBLIC_KEY_K2,
-    ROOT_AES_KEY,
+    PRIVATE_KEY_L1, PUBLIC_KEY_K2, ROOT_AES_KEY, aes_cbc, encrypt_business_packet, trim_zero,
+    zero_pad,
 };
 use super::modbus::{apply_sub_device_report, parse_reg21000_report_frame};
 use super::transport::ModbusRxAssembler;
@@ -99,9 +99,9 @@ impl ProtocolSession {
     /// 将 Modbus RTU 明文帧包装为 BLE 空口数据。
     pub fn wrap_modbus_request(&self, plain: &[u8]) -> io::Result<Vec<u8>> {
         if self.encryption_ready {
-            let key = self.shared_key.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "ECDH 共享密钥未建立")
-            })?;
+            let key = self
+                .shared_key
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ECDH 共享密钥未建立"))?;
             encrypt_business_packet(&key, plain)
         } else if self.phase == HandshakePhase::Plaintext {
             Ok(plain.to_vec())
@@ -356,12 +356,7 @@ impl ProtocolSession {
         response_data.push((check >> 8) as u8);
         response_data.push(check as u8);
 
-        let encrypted = aes_cbc(
-            true,
-            &new_aes_key,
-            &md5_hash,
-            &zero_pad(&response_data, 16),
-        )?;
+        let encrypted = aes_cbc(true, &new_aes_key, &md5_hash, &zero_pad(&response_data, 16))?;
 
         let mut air = Vec::with_capacity(2 + encrypted.len());
         air.push(0x00);

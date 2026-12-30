@@ -203,7 +203,11 @@ pub fn parse_pack_summary(regs: &[u16]) -> Option<PackSummary> {
     })
 }
 
-pub fn parse_pack_detail(each: &[u16], cells: Option<&[u16]>, route_slave: u8) -> Option<PackDetail> {
+pub fn parse_pack_detail(
+    each: &[u16],
+    cells: Option<&[u16]>,
+    route_slave: u8,
+) -> Option<PackDetail> {
     if each.len() < 77 {
         return None;
     }
@@ -232,7 +236,11 @@ pub fn parse_pack_detail(each: &[u16], cells: Option<&[u16]>, route_slave: u8) -
         dsg_energy_wh: combine_u32(each[EACH_DSG_ENERGY], each[EACH_DSG_ENERGY + 1]),
         cycle: each[EACH_CYCLE],
         protect: combine_u32(each[EACH_PROTECT], each[EACH_PROTECT + 1]),
-        sys_err: [each[EACH_SYSERR], each[EACH_SYSERR + 1], each[EACH_SYSERR + 2]],
+        sys_err: [
+            each[EACH_SYSERR],
+            each[EACH_SYSERR + 1],
+            each[EACH_SYSERR + 2],
+        ],
         alarm: each[EACH_ALARM],
         chg_full_min: each[EACH_CHG_FULL] as i32,
         dsg_empty_min: each[EACH_DSG_EMPTY] as i32,
@@ -540,9 +548,10 @@ fn combine_u32(low: u16, high: u16) -> u32 {
 }
 
 fn combine_u64(words: &[u16]) -> u64 {
-    words.iter().enumerate().fold(0u64, |acc, (i, &w)| {
-        acc | ((w as u64) << (16 * i))
-    })
+    words
+        .iter()
+        .enumerate()
+        .fold(0u64, |acc, (i, &w)| acc | ((w as u64) << (16 * i)))
 }
 
 fn push_slave(out: &mut Vec<u8>, slave: u8, allow_zero: bool) {

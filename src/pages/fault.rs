@@ -5,8 +5,8 @@ use slint::ComponentHandle;
 use crate::pages::set_app_page;
 use crate::services::poll_sync::sync_poll_policy;
 use crate::state::{AppContext, AppPage};
-use crate::ui::bindings::refresh_fault_page;
 use crate::ui::MainWindow;
+use crate::ui::bindings::refresh_fault_page;
 
 pub fn wire(ui: &MainWindow, ctx: &AppContext) {
     let ui_weak = ui.as_weak();

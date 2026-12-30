@@ -64,9 +64,9 @@ mod macos_location {
     use std::cell::RefCell;
     use std::time::Duration;
 
+    use log::{info, warn};
     use objc2::rc::Retained;
     use objc2_core_location::{CLAuthorizationStatus, CLLocationManager};
-    use log::{info, warn};
 
     thread_local! {
         /// 主线程持有；过早 drop 会导致系统弹窗消失。

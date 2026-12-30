@@ -12,10 +12,11 @@ use log::warn;
 use crate::services::ble::modbus::rssi_quality_text;
 use crate::services::ble::modbus::sn_type_name;
 use crate::services::ble::modbus::{
-    cell_delta_text, charge_status_text, detail_charge_text, format_capacity_ah, format_cell_volt,
-    format_energy_wh, format_mask_ids, format_remain_minutes, format_summary_current,
-    format_summary_voltage, format_temp_c, format_tenth, pack_protect_text, pack_relay_text,
-    pack_remain_text, summary_alarm_text, summary_charge_text, temp_range_text, FaultLive, PackLive,
+    FaultLive, PackLive, cell_delta_text, charge_status_text, detail_charge_text,
+    format_capacity_ah, format_cell_volt, format_energy_wh, format_iot_version_text,
+    format_mask_ids, format_remain_minutes, format_summary_current, format_summary_voltage,
+    format_temp_c, format_tenth, pack_protect_text, pack_relay_text, pack_remain_text,
+    summary_alarm_text, summary_charge_text, temp_range_text,
 };
 use crate::services::ble::{BleScanEntry, BleSnapshot, ScanLinkHint};
 use crate::services::ble_favorites::{self, FavoriteDevice};
@@ -171,9 +172,9 @@ fn favorites_fingerprint(favorites: &[FavoriteDevice], snap: &BleSnapshot) -> St
 }
 
 fn favorite_seen(snap: &BleSnapshot, address: &str) -> bool {
-    snap.scan_devices.iter().any(|d| {
-        d.is_target && ble_favorites::addresses_equal(&d.address, address)
-    })
+    snap.scan_devices
+        .iter()
+        .any(|d| d.is_target && ble_favorites::addresses_equal(&d.address, address))
 }
 
 fn favorite_row_unchanged(existing: &BleFavoriteDevice, row: &BleFavoriteDevice) -> bool {
@@ -196,15 +197,12 @@ fn build_favorite_rows(favorites: &[FavoriteDevice], snap: &BleSnapshot) -> Vec<
     favorites
         .iter()
         .map(|fav| {
-            let seen_entry = snap.scan_devices.iter().find(|d| {
-                d.is_target && ble_favorites::addresses_equal(&d.address, &fav.address)
-            });
+            let seen_entry = snap
+                .scan_devices
+                .iter()
+                .find(|d| d.is_target && ble_favorites::addresses_equal(&d.address, &fav.address));
             let (seen, occupied, rssi) = match seen_entry {
-                Some(d) => (
-                    true,
-                    d.link_hint == ScanLinkHint::Occupied,
-                    d.rssi_text(),
-                ),
+                Some(d) => (true, d.link_hint == ScanLinkHint::Occupied, d.rssi_text()),
                 None => (false, false, String::new()),
             };
             let live_name = seen_entry
@@ -240,9 +238,10 @@ fn sync_favorite_devices(ui: &MainWindow, favorites: &[FavoriteDevice], snap: &B
         if let Some(cached) = cache.as_mut() {
             if favorite_addresses_match(&cached.addresses, favorites) {
                 for (i, row) in rows_data.iter().enumerate() {
-                    let unchanged = cached.rows.row_data(i).is_some_and(|existing| {
-                        favorite_row_unchanged(&existing, row)
-                    });
+                    let unchanged = cached
+                        .rows
+                        .row_data(i)
+                        .is_some_and(|existing| favorite_row_unchanged(&existing, row));
                     if !unchanged {
                         cached.rows.set_row_data(i, row.clone());
                     }
@@ -520,7 +519,7 @@ pub fn refresh_modbus_dashboard_from_live(
                 l.wifi_password.clone(),
                 rssi_text,
                 or_dash(&l.sta_ip),
-                or_dash(&l.device_versions_text),
+                format_iot_version_text(&l.device_software, l.iot_software_version),
                 write_hint,
             )
         })
@@ -565,8 +564,22 @@ pub fn refresh_modbus_dashboard_from_live(
     ui.set_dashboard_ble_mac(ble_mac.into());
     ui.set_dashboard_wifi_ok(wifi_ok);
     ui.set_dashboard_cloud_ok(cloud_ok);
-    ui.set_dashboard_wifi_status_label(if wifi_ok { "WiFi 已连接" } else { "WiFi 未连接" }.into());
-    ui.set_dashboard_cloud_status_label(if cloud_ok { "云端已登录" } else { "云端未登录" }.into());
+    ui.set_dashboard_wifi_status_label(
+        if wifi_ok {
+            "WiFi 已连接"
+        } else {
+            "WiFi 未连接"
+        }
+        .into(),
+    );
+    ui.set_dashboard_cloud_status_label(
+        if cloud_ok {
+            "云端已登录"
+        } else {
+            "云端未登录"
+        }
+        .into(),
+    );
     ui.set_dashboard_ssid_now(ssid_now.into());
     ui.set_dashboard_wifi_password(wifi_password.into());
     ui.set_dashboard_wifi_rssi_text(rssi_text.into());
@@ -643,10 +656,7 @@ pub fn refresh_fault_page(ui: &MainWindow, modbus: &crate::services::modbus::Mod
     refresh_fault_from_live(ui, &modbus.shared_live());
 }
 
-pub fn refresh_fault_from_live(
-    ui: &MainWindow,
-    live: &crate::services::modbus::SharedModbusLive,
-) {
+pub fn refresh_fault_from_live(ui: &MainWindow, live: &crate::services::modbus::SharedModbusLive) {
     let fault = live
         .lock()
         .ok()
@@ -857,8 +867,12 @@ fn pack_detail_to_ui(pack: &PackLive) -> PackDetailView {
         soh: format!("{}%", detail.soh).into(),
         temp: format_temp_c(detail.avg_temp).into(),
         charge: detail_charge_text(detail).into(),
-        remain: pack_remain_text(detail.charge_status, detail.chg_full_min, detail.dsg_empty_min)
-            .into(),
+        remain: pack_remain_text(
+            detail.charge_status,
+            detail.chg_full_min,
+            detail.dsg_empty_min,
+        )
+        .into(),
         cell_range: cell_delta_text(detail).into(),
         temp_range: temp_range_text(detail).into(),
         capacity: format_capacity_ah(detail.capacity_mah).into(),
@@ -915,7 +929,11 @@ fn sub_device_to_ui(index: usize, dev: &SubDevice) -> SubDeviceInfo {
     let type_name = sn_type_name(dev.dev_type);
     SubDeviceInfo {
         index: index as i32,
-        role: if dev.is_self { "本机".into() } else { "配件".into() },
+        role: if dev.is_self {
+            "本机".into()
+        } else {
+            "配件".into()
+        },
         type_name: if type_name.is_empty() {
             "—".into()
         } else {
@@ -1165,9 +1183,23 @@ mod tests {
     fn leaving_scan_clears_hold_so_weak_return_stays_hidden() {
         let mut hold = RssiFilterHold::default();
         let favorites: [FavoriteDevice; 0] = [];
-        let _ = prepare_scan_devices(&[entry("AA:BB", -70)], "", true, "-70", &favorites, &mut hold);
+        let _ = prepare_scan_devices(
+            &[entry("AA:BB", -70)],
+            "",
+            true,
+            "-70",
+            &favorites,
+            &mut hold,
+        );
         let _ = prepare_scan_devices(&[], "", true, "-70", &favorites, &mut hold);
-        let shown = prepare_scan_devices(&[entry("AA:BB", -90)], "", true, "-70", &favorites, &mut hold);
+        let shown = prepare_scan_devices(
+            &[entry("AA:BB", -90)],
+            "",
+            true,
+            "-70",
+            &favorites,
+            &mut hold,
+        );
         assert!(shown.is_empty());
     }
 
@@ -1175,9 +1207,30 @@ mod tests {
     fn disabling_filter_resets_hold() {
         let mut hold = RssiFilterHold::default();
         let favorites: [FavoriteDevice; 0] = [];
-        let _ = prepare_scan_devices(&[entry("AA:BB", -70)], "", true, "-70", &favorites, &mut hold);
-        let _ = prepare_scan_devices(&[entry("AA:BB", -90)], "", false, "-70", &favorites, &mut hold);
-        let shown = prepare_scan_devices(&[entry("AA:BB", -90)], "", true, "-70", &favorites, &mut hold);
+        let _ = prepare_scan_devices(
+            &[entry("AA:BB", -70)],
+            "",
+            true,
+            "-70",
+            &favorites,
+            &mut hold,
+        );
+        let _ = prepare_scan_devices(
+            &[entry("AA:BB", -90)],
+            "",
+            false,
+            "-70",
+            &favorites,
+            &mut hold,
+        );
+        let shown = prepare_scan_devices(
+            &[entry("AA:BB", -90)],
+            "",
+            true,
+            "-70",
+            &favorites,
+            &mut hold,
+        );
         assert!(shown.is_empty());
     }
 

@@ -6,9 +6,9 @@
 use slint::ComponentHandle;
 
 use crate::app::refresh;
+use crate::pages::set_app_page;
 use crate::services::ble::{REG_AC_OUTPUT, REG_DC_OUTPUT};
 use crate::services::ble_favorites;
-use crate::pages::set_app_page;
 use crate::services::poll_sync::sync_poll_policy;
 use crate::state::{AppContext, AppPage};
 use crate::ui::MainWindow;
@@ -100,12 +100,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             .unwrap_or_else(|| address.clone());
         ctx_toggle.toggle_favorite(&address, &name);
         // 收藏后从右侧移到左侧（或相反），强制刷新列表缓存。
-        refresh_ble_scan_filter(
-            &ui,
-            &ctx_toggle.favorites,
-            &ctx_toggle.ble.snapshot(),
-            None,
-        );
+        refresh_ble_scan_filter(&ui, &ctx_toggle.favorites, &ctx_toggle.ble.snapshot(), None);
     });
 
     let ui_weak = ui.as_weak();
@@ -138,7 +133,9 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         let on = !data.ac_output_on;
         ctx_ac.modbus.set_output_busy(true);
         refresh_modbus_dashboard(&ui, &ctx_ac.modbus);
-        ctx_ac.ble.write_register(REG_AC_OUTPUT, if on { 1 } else { 0 });
+        ctx_ac
+            .ble
+            .write_register(REG_AC_OUTPUT, if on { 1 } else { 0 });
     });
 
     let ui_weak = ui.as_weak();
@@ -155,6 +152,8 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         let on = !data.dc_output_on;
         ctx_dc.modbus.set_output_busy(true);
         refresh_modbus_dashboard(&ui, &ctx_dc.modbus);
-        ctx_dc.ble.write_register(REG_DC_OUTPUT, if on { 1 } else { 0 });
+        ctx_dc
+            .ble
+            .write_register(REG_DC_OUTPUT, if on { 1 } else { 0 });
     });
 }

@@ -6,7 +6,7 @@ use crate::services::ble::modbus::{
     parse_register_address, parse_register_count, parse_scale, value_type_from_index,
     value_type_to_index,
 };
-use crate::services::modbus_catalog::{override_from_form, CatalogVar};
+use crate::services::modbus_catalog::{CatalogVar, override_from_form};
 use crate::state::AppContext;
 use crate::ui::{CatalogMatch, MainWindow};
 

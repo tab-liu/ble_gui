@@ -5,8 +5,8 @@ use std::rc::Rc;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::services::ble::modbus::{
-    enum_index_for_value, parse_value_type, stored_value_type, BUILTIN_CONFIG_SLAVE_ID,
-    BUILTIN_SETTINGS,
+    BUILTIN_CONFIG_SLAVE_ID, BUILTIN_SETTINGS, enum_index_for_value, parse_value_type,
+    stored_value_type,
 };
 use crate::services::device_config_store::{ConfigGroupSchema, ConfigItemSchema};
 use crate::ui::kinds;
@@ -75,9 +75,7 @@ pub fn groups_from_schema(custom: Vec<ConfigGroupSchema>) -> Rc<VecModel<DeviceC
     Rc::new(VecModel::from(groups))
 }
 
-pub fn custom_groups_to_schema(
-    groups: &Rc<VecModel<DeviceConfigGroup>>,
-) -> Vec<ConfigGroupSchema> {
+pub fn custom_groups_to_schema(groups: &Rc<VecModel<DeviceConfigGroup>>) -> Vec<ConfigGroupSchema> {
     let mut out = Vec::new();
     for i in 0..groups.row_count() {
         let Some(group) = groups.row_data(i) else {
@@ -146,10 +144,8 @@ fn builtin_item_from_def(
 }
 
 fn builtin_items_from_defs() -> Rc<VecModel<BuiltinConfigItem>> {
-    let items: Vec<BuiltinConfigItem> = BUILTIN_SETTINGS
-        .iter()
-        .map(builtin_item_from_def)
-        .collect();
+    let items: Vec<BuiltinConfigItem> =
+        BUILTIN_SETTINGS.iter().map(builtin_item_from_def).collect();
     Rc::new(VecModel::from(items))
 }
 

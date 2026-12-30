@@ -41,10 +41,8 @@ pub const IOT_CLOUD_DNS_REGISTER_COUNT: u16 = 64;
 pub const IOT_URL_DEV: &str = "dev-iot.poweroak.ltd:18760";
 pub const IOT_URL_PROD: &str = "iot.bluettipower.com:18760";
 
-pub const CLOUD_URL_OPTIONS: &[(&str, &str)] = &[
-    ("研发环境", IOT_URL_DEV),
-    ("生产环境", IOT_URL_PROD),
-];
+pub const CLOUD_URL_OPTIONS: &[(&str, &str)] =
+    &[("研发环境", IOT_URL_DEV), ("生产环境", IOT_URL_PROD)];
 
 /// IoT 使能混合寄存器 1（`IOT_Enable_mix1` / 12170）。
 ///

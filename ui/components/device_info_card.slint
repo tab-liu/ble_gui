@@ -54,6 +54,8 @@ export component DeviceInfoCard inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border;
     vertical-stretch: 0;
+    min-width: 0px;
+    horizontal-stretch: 1;
 
     VerticalLayout {
         padding: 14px;
@@ -141,6 +143,7 @@ export component DeviceInfoCard inherits Rectangle {
                         FieldLabel { caption: "软件版本"; }
                         CopyableValue {
                             value: root.software-versions;
+                            horizontal-stretch: 1;
                             copy-text(t) => { root.copy-text(t); }
                         }
                     }

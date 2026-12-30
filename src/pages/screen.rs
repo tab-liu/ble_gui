@@ -77,7 +77,11 @@ pub fn refresh(ui: &MainWindow, ctx: &AppContext) {
     if !selected.is_empty() && !selected_live {
         ui.set_screen_selected("".into());
     }
-    let selected = if selected_live { selected } else { String::new() };
+    let selected = if selected_live {
+        selected
+    } else {
+        String::new()
+    };
 
     let query = ui.get_screen_query().to_string();
     let rows: Vec<ScreenHostRow> = hosts
@@ -201,12 +205,37 @@ fn note_pulses(ui: &MainWindow, host: &ScreenHostView) {
         ui.set_screen_bind_fresh_seq(host.bind_fresh_seq as i32);
         return;
     }
-    pulse(ui, host.realtime_seq, ui.get_screen_realtime_seq(), Pulse::Realtime);
-    pulse(ui, host.settings_seq, ui.get_screen_settings_seq(), Pulse::Settings);
+    pulse(
+        ui,
+        host.realtime_seq,
+        ui.get_screen_realtime_seq(),
+        Pulse::Realtime,
+    );
+    pulse(
+        ui,
+        host.settings_seq,
+        ui.get_screen_settings_seq(),
+        Pulse::Settings,
+    );
     pulse(ui, host.bind_seq, ui.get_screen_bind_seq(), Pulse::Bind);
-    pulse(ui, host.realtime_fresh_seq, ui.get_screen_realtime_fresh_seq(), Pulse::RealtimeFresh);
-    pulse(ui, host.settings_fresh_seq, ui.get_screen_settings_fresh_seq(), Pulse::SettingsFresh);
-    pulse(ui, host.bind_fresh_seq, ui.get_screen_bind_fresh_seq(), Pulse::BindFresh);
+    pulse(
+        ui,
+        host.realtime_fresh_seq,
+        ui.get_screen_realtime_fresh_seq(),
+        Pulse::RealtimeFresh,
+    );
+    pulse(
+        ui,
+        host.settings_fresh_seq,
+        ui.get_screen_settings_fresh_seq(),
+        Pulse::SettingsFresh,
+    );
+    pulse(
+        ui,
+        host.bind_fresh_seq,
+        ui.get_screen_bind_fresh_seq(),
+        Pulse::BindFresh,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -262,19 +291,23 @@ fn pulse(ui: &MainWindow, seq: u32, previous: i32, kind: Pulse) {
                 timers.bind_fresh.clone()
             }
         };
-        timer.start(TimerMode::SingleShot, Duration::from_millis(200), move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            match kind {
-                Pulse::Realtime => ui.set_screen_realtime_lit(false),
-                Pulse::Settings => ui.set_screen_settings_lit(false),
-                Pulse::Bind => ui.set_screen_bind_lit(false),
-                Pulse::RealtimeFresh => ui.set_screen_realtime_fresh(false),
-                Pulse::SettingsFresh => ui.set_screen_settings_fresh(false),
-                Pulse::BindFresh => ui.set_screen_bind_fresh(false),
-            }
-        });
+        timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(200),
+            move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                match kind {
+                    Pulse::Realtime => ui.set_screen_realtime_lit(false),
+                    Pulse::Settings => ui.set_screen_settings_lit(false),
+                    Pulse::Bind => ui.set_screen_bind_lit(false),
+                    Pulse::RealtimeFresh => ui.set_screen_realtime_fresh(false),
+                    Pulse::SettingsFresh => ui.set_screen_settings_fresh(false),
+                    Pulse::BindFresh => ui.set_screen_bind_fresh(false),
+                }
+            },
+        );
     });
 }
 
@@ -323,7 +356,9 @@ fn host_soc(host: &ScreenHostView) -> Option<u8> {
 }
 
 fn host_soc_text(host: &ScreenHostView) -> String {
-    host_soc(host).map(|soc| format!("{soc}%")).unwrap_or_default()
+    host_soc(host)
+        .map(|soc| format!("{soc}%"))
+        .unwrap_or_default()
 }
 
 fn host_matches(name: &str, address: &str, soc: Option<u8>, query: &str) -> bool {
@@ -383,12 +418,37 @@ mod tests {
     #[test]
     fn filter_matches_name_or_mac() {
         assert!(host_matches("DispHost", "AC:A7:04:22:2E:4A", Some(80), ""));
-        assert!(host_matches("DispHost", "AC:A7:04:22:2E:4A", Some(80), "disp"));
-        assert!(host_matches("DispHost", "AC:A7:04:22:2E:4A", Some(80), "ac:a7"));
-        assert!(host_matches("DispHost", "AC:A7:04:22:2E:4A", Some(80), "aca704"));
-        assert!(host_matches("DispHost", "AC:A7:04:22:2E:4A", Some(80), "80%"));
+        assert!(host_matches(
+            "DispHost",
+            "AC:A7:04:22:2E:4A",
+            Some(80),
+            "disp"
+        ));
+        assert!(host_matches(
+            "DispHost",
+            "AC:A7:04:22:2E:4A",
+            Some(80),
+            "ac:a7"
+        ));
+        assert!(host_matches(
+            "DispHost",
+            "AC:A7:04:22:2E:4A",
+            Some(80),
+            "aca704"
+        ));
+        assert!(host_matches(
+            "DispHost",
+            "AC:A7:04:22:2E:4A",
+            Some(80),
+            "80%"
+        ));
         assert!(host_matches("AP300", "44:B1:76:B3:C4:E6", Some(12), "12"));
-        assert!(!host_matches("DispHost", "AC:A7:04:22:2E:4A", Some(80), "ap300"));
+        assert!(!host_matches(
+            "DispHost",
+            "AC:A7:04:22:2E:4A",
+            Some(80),
+            "ap300"
+        ));
     }
 }
 

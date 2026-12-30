@@ -69,6 +69,18 @@ impl DeviceInfo {
             .map(|s| s.version)
     }
 
+    /// 主页只显示 IOT 版本，避免 ARM/DSP/BMS 拼成一长串把右侧状态栏挤掉。
+    pub fn iot_summary_text(&self) -> String {
+        format_iot_version_text(
+            &self
+                .software
+                .iter()
+                .map(|s| (s.type_code, s.version))
+                .collect::<Vec<_>>(),
+            self.iot_version(),
+        )
+    }
+
     pub fn merge_iot_version(&mut self, version: u32) {
         if version == 0 {
             return;
@@ -86,6 +98,21 @@ impl DeviceInfo {
                 version,
             },
         );
+    }
+}
+
+/// 主页软件版本：只取 IOT（type=0）。
+pub fn format_iot_version_text(software: &[(u16, u32)], iot_version: Option<u32>) -> String {
+    if let Some((type_code, version)) = software
+        .iter()
+        .copied()
+        .find(|(type_code, version)| *type_code == 0 && *version != 0)
+    {
+        return format!("{} {}", format_software_name(type_code, version), version);
+    }
+    match iot_version {
+        Some(version) if version != 0 => format!("IOT {version}"),
+        _ => "—".into(),
     }
 }
 
@@ -228,11 +255,7 @@ pub fn parse_mac6(values: &[u16]) -> String {
 
 fn format_u64_decimal(words: &[u16]) -> String {
     let n = combine_u64(words);
-    if n == 0 {
-        String::new()
-    } else {
-        n.to_string()
-    }
+    if n == 0 { String::new() } else { n.to_string() }
 }
 
 fn ascii_low_byte_first(values: &[u16]) -> String {
@@ -250,9 +273,10 @@ fn ascii_low_byte_first(values: &[u16]) -> String {
 }
 
 fn combine_u64(words: &[u16]) -> u64 {
-    words.iter().enumerate().fold(0u64, |acc, (i, &w)| {
-        acc | ((w as u64) << (16 * i))
-    })
+    words
+        .iter()
+        .enumerate()
+        .fold(0u64, |acc, (i, &w)| acc | ((w as u64) << (16 * i)))
 }
 
 #[cfg(test)]
@@ -311,14 +335,31 @@ mod tests {
         info.merge_iot_version(100600108);
         assert_eq!(info.iot_version(), Some(100600108));
         assert!(info.summary_text().contains("IOT 100600108"));
+        assert_eq!(info.iot_summary_text(), "IOT 100600108");
+    }
+
+    #[test]
+    fn dashboard_summary_keeps_only_iot() {
+        let mut info = DeviceInfo::default();
+        info.software.push(DeviceSoftware {
+            type_code: 0,
+            version: 100600108,
+        });
+        info.software.push(DeviceSoftware {
+            type_code: 1,
+            version: 100600200,
+        });
+        info.software.push(DeviceSoftware {
+            type_code: 2,
+            version: 802616,
+        });
+        assert_eq!(info.iot_summary_text(), "IOT 100600108");
+        assert!(info.summary_text().contains("ARM"));
     }
 
     #[test]
     fn mac_low_byte_first() {
-        assert_eq!(
-            parse_mac6(&[0xBBAA, 0xDDCC, 0xFFEE]),
-            "AA:BB:CC:DD:EE:FF"
-        );
+        assert_eq!(parse_mac6(&[0xBBAA, 0xDDCC, 0xFFEE]), "AA:BB:CC:DD:EE:FF");
         assert_eq!(parse_mac6(&[0, 0, 0]), "");
     }
 

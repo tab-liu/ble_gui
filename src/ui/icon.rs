@@ -19,7 +19,9 @@ pub fn load_window_icon() -> Image {
     let width = u32::from_le_bytes(WINDOW_ICON_RGBA[0..4].try_into().unwrap());
     let height = u32::from_le_bytes(WINDOW_ICON_RGBA[4..8].try_into().unwrap());
     let pixels = &WINDOW_ICON_RGBA[8..];
-    let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
     if pixels.len() != expected {
         log::warn!(
             "窗口图标：rgba 长度不符 expect={expected} got={}",
@@ -52,8 +54,8 @@ fn apply_win32_exe_icon(ui: &MainWindow) -> bool {
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON,
-        LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+        GetSystemMetrics, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON,
+        SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW, WM_SETICON,
     };
     use windows::core::PCWSTR;
 

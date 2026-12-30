@@ -31,10 +31,7 @@ pub fn decrypt_business_packet(shared_key: &[u8; 32], packet: &[u8]) -> io::Resu
     if packet.len() < 22 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!(
-                "加密业务包长度不足: air={}B（至少 22B）",
-                packet.len()
-            ),
+            format!("加密业务包长度不足: air={}B（至少 22B）", packet.len()),
         ));
     }
     let plain_length = ((packet[0] as usize) << 8) | packet[1] as usize;

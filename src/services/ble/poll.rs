@@ -14,25 +14,23 @@ use log::{debug, info, warn};
 use crate::services::modbus::{ModbusReadMode, SharedModbusLive};
 
 use super::modbus::{
-    build_read_holding, build_write_multiple, build_write_single, iot_status_supports_tlv,
-    is_fc10_write_ack, merge_control_states, parse_ascii_regs, parse_dashboard_soc_and_power,
-    parse_device_info, parse_iot_identity, parse_iot_software_ver, parse_iot_type,
-    parse_link_status_regs, parse_read_holding, parse_sta_ipv4_regs, parse_sta_rssi,
-    parse_current, parse_history_block, parse_pack_detail, parse_pack_summary,
-    parse_tlv_response_packet, parse_tlv_read_units, parse_whole_device, describe_tlv_units,
-    expected_online_mask, format_regs_hex, merge_runtime, pack_probe_matches, pack_route_candidates,
-    tlv_register_values,
-    TlReadSpec, TlvPacketCollector, DEFAULT_SLAVE_ID, IOT_CLOUD_DNS_REGISTER,
-    IOT_CLOUD_DNS_REGISTER_COUNT, MODBUS_TIMEOUT_MS, REG_21000, REG_AC_OUTPUT,
-    REG_DEVICE_INFO_COUNT, REG_DEVICE_INFO_START, REG_FAULT_COUNT, REG_FAULT_START,
-    REG_IOT_IDENTITY_COUNT, REG_IOT_INFO_COUNT, REG_IOT_INFO_START, REG_IOT_STATUS,
-    REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT, REG_LOG_COUNT, REG_LOG_PAGE,
-    REG_LOG_START, REG_POWER_COUNT, REG_POWER_START, REG_RUNTIME_COUNT,
-    REG_RUNTIME_START, REG_SOC, REG_STA_RSSI, REG_WARN_COUNT,
-    REG_PACK_CELL_COUNT, REG_PACK_CELL_START, REG_PACK_EACH_HEAD, REG_PACK_EACH_START,
-    REG_PACK_EACH_TAIL, REG_PACK_EACH_TAIL_START, REG_PACK_SUM_COUNT, REG_PACK_SUM_START,
-    REG_WARN_START, REG_WHOLE_DEVICE_COUNT, REG_WHOLE_DEVICE_START, REG_WIFI_SSID_NOW,
-    REG_WIFI_SSID_NOW_COUNT, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT,
+    DEFAULT_SLAVE_ID, IOT_CLOUD_DNS_REGISTER, IOT_CLOUD_DNS_REGISTER_COUNT, MODBUS_TIMEOUT_MS,
+    REG_21000, REG_AC_OUTPUT, REG_DEVICE_INFO_COUNT, REG_DEVICE_INFO_START, REG_FAULT_COUNT,
+    REG_FAULT_START, REG_IOT_IDENTITY_COUNT, REG_IOT_INFO_COUNT, REG_IOT_INFO_START,
+    REG_IOT_STATUS, REG_LINK_STATUS, REG_LINK_STATUS_BLOCK_COUNT, REG_LOG_COUNT, REG_LOG_PAGE,
+    REG_LOG_START, REG_PACK_CELL_COUNT, REG_PACK_CELL_START, REG_PACK_EACH_HEAD,
+    REG_PACK_EACH_START, REG_PACK_EACH_TAIL, REG_PACK_EACH_TAIL_START, REG_PACK_SUM_COUNT,
+    REG_PACK_SUM_START, REG_POWER_COUNT, REG_POWER_START, REG_RUNTIME_COUNT, REG_RUNTIME_START,
+    REG_SOC, REG_STA_RSSI, REG_WARN_COUNT, REG_WARN_START, REG_WHOLE_DEVICE_COUNT,
+    REG_WHOLE_DEVICE_START, REG_WIFI_SSID_NOW, REG_WIFI_SSID_NOW_COUNT, REG_WIFI_STA_PASSWORD,
+    REG_WIFI_STA_PASSWORD_COUNT, TlReadSpec, TlvPacketCollector, build_read_holding,
+    build_write_multiple, build_write_single, describe_tlv_units, expected_online_mask,
+    format_regs_hex, iot_status_supports_tlv, is_fc10_write_ack, merge_control_states,
+    merge_runtime, pack_probe_matches, pack_route_candidates, parse_ascii_regs, parse_current,
+    parse_dashboard_soc_and_power, parse_device_info, parse_history_block, parse_iot_identity,
+    parse_iot_software_ver, parse_iot_type, parse_link_status_regs, parse_pack_detail,
+    parse_pack_summary, parse_read_holding, parse_sta_ipv4_regs, parse_sta_rssi,
+    parse_tlv_read_units, parse_tlv_response_packet, parse_whole_device, tlv_register_values,
 };
 
 /// TLV：还没有数据包时使用。写 21000 的确认是立刻回的，数据帧要晚一拍，
@@ -85,7 +83,10 @@ fn log_unrecognized_tlv_frame(frame: &[u8]) {
             } else {
                 None
             };
-            format!("FC10 start={start} func={func:?} byte_count={}", frame.get(6).copied().unwrap_or(0))
+            format!(
+                "FC10 start={start} func={func:?} byte_count={}",
+                frame.get(6).copied().unwrap_or(0)
+            )
         } else {
             format!("FC10 start={start}")
         }
@@ -186,8 +187,13 @@ pub async fn probe_modbus_capabilities(
     };
 
     apply_probe_regs(live, &regs);
-    let mode = live.lock().map(|inner| inner.read_mode).unwrap_or(ModbusReadMode::Standard);
-    let status = regs.get((REG_IOT_STATUS - POST_KEX_PROBE_START) as usize).copied();
+    let mode = live
+        .lock()
+        .map(|inner| inner.read_mode)
+        .unwrap_or(ModbusReadMode::Standard);
+    let status = regs
+        .get((REG_IOT_STATUS - POST_KEX_PROBE_START) as usize)
+        .copied();
     super::link_log::link_mark(&format!(
         "探测完成 耗时{}ms 寄存器3={status:?} 读模式={mode:?}",
         probe_started.elapsed().as_millis()
@@ -198,10 +204,7 @@ pub async fn probe_modbus_capabilities(
 fn apply_probe_regs(live: &SharedModbusLive, regs: &[u16]) {
     let status_index = (REG_IOT_STATUS - POST_KEX_PROBE_START) as usize;
     let Some(&status_word) = regs.get(status_index) else {
-        settle_probe_as_standard(
-            live,
-            &format!("回复过短 len={}，期望寄存器 3", regs.len()),
-        );
+        settle_probe_as_standard(live, &format!("回复过短 len={}，期望寄存器 3", regs.len()));
         return;
     };
 
@@ -332,7 +335,11 @@ pub async fn read_device_info_once(
                 let cloud_url = match modbus_read(
                     protocol,
                     write_tx,
-                    build_read_holding(slave_id, IOT_CLOUD_DNS_REGISTER, IOT_CLOUD_DNS_REGISTER_COUNT),
+                    build_read_holding(
+                        slave_id,
+                        IOT_CLOUD_DNS_REGISTER,
+                        IOT_CLOUD_DNS_REGISTER_COUNT,
+                    ),
                     slave_id,
                     IOT_CLOUD_DNS_REGISTER_COUNT,
                 )
@@ -349,7 +356,11 @@ pub async fn read_device_info_once(
                 let wifi_password = match modbus_read(
                     protocol,
                     write_tx,
-                    build_read_holding(slave_id, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT),
+                    build_read_holding(
+                        slave_id,
+                        REG_WIFI_STA_PASSWORD,
+                        REG_WIFI_STA_PASSWORD_COUNT,
+                    ),
                     slave_id,
                     REG_WIFI_STA_PASSWORD_COUNT,
                 )
@@ -536,10 +547,7 @@ pub(crate) async fn modbus_tlv_read(
         }
         let now = tokio::time::Instant::now();
         if now >= idle_deadline || now >= total_deadline {
-            let (pending, pending_hex) = protocol
-                .lock()
-                .expect("protocol lock")
-                .rx_pending_debug();
+            let (pending, pending_hex) = protocol.lock().expect("protocol lock").rx_pending_debug();
             let reason = if now >= total_deadline {
                 "总时长"
             } else if got_ack && collector.received_count() == 0 {
@@ -558,10 +566,7 @@ pub(crate) async fn modbus_tlv_read(
                 collector.assembled().len(),
                 pending,
             );
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "TLV 响应超时",
-            ));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "TLV 响应超时"));
         }
     }
 }
@@ -576,7 +581,11 @@ fn dashboard_page_tl_items(slave_id: u8) -> Vec<TlReadSpec> {
         TlReadSpec::from_register(slave_id, REG_WHOLE_DEVICE_START, REG_WHOLE_DEVICE_COUNT),
         TlReadSpec::from_register(slave_id, REG_IOT_INFO_START, REG_IOT_IDENTITY_COUNT),
         TlReadSpec::from_register(slave_id, REG_WIFI_SSID_NOW, REG_WIFI_SSID_NOW_COUNT),
-        TlReadSpec::from_register(slave_id, IOT_CLOUD_DNS_REGISTER, IOT_CLOUD_DNS_REGISTER_COUNT),
+        TlReadSpec::from_register(
+            slave_id,
+            IOT_CLOUD_DNS_REGISTER,
+            IOT_CLOUD_DNS_REGISTER_COUNT,
+        ),
         TlReadSpec::from_register(slave_id, REG_WIFI_STA_PASSWORD, REG_WIFI_STA_PASSWORD_COUNT),
         TlReadSpec::from_register(slave_id, REG_DEVICE_INFO_START, REG_DEVICE_INFO_COUNT),
     ]
@@ -690,15 +699,7 @@ pub async fn poll_dashboard(
         }
     }
 
-    poll_dashboard_link(
-        protocol,
-        write_tx,
-        live,
-        slave_id,
-        false,
-        None,
-    )
-    .await;
+    poll_dashboard_link(protocol, write_tx, live, slave_id, false, None).await;
     poll_fault_current_locked(protocol, write_tx, live, slave_id, false).await;
 
     {
@@ -895,11 +896,7 @@ fn finish_dashboard_tlv(
     true
 }
 
-fn apply_tlv_link(
-    live: &SharedModbusLive,
-    slave_id: u8,
-    results: &[super::modbus::TlvReadResult],
-) {
+fn apply_tlv_link(live: &SharedModbusLive, slave_id: u8, results: &[super::modbus::TlvReadResult]) {
     let ssid = tlv_register_values(results, slave_id, REG_WIFI_SSID_NOW).unwrap_or_default();
     if let Ok(link) = tlv_register_values(results, slave_id, REG_LINK_STATUS) {
         apply_dashboard_link(live, &link, &ssid);
@@ -1189,8 +1186,15 @@ async fn poll_selected_pack(
     let mut matched_slave = None;
     let mut each_regs = None;
     for slave in candidates {
-        match read_pack_holding(protocol, write_tx, slave, REG_PACK_EACH_START, REG_PACK_EACH_HEAD, use_tlv)
-            .await
+        match read_pack_holding(
+            protocol,
+            write_tx,
+            slave,
+            REG_PACK_EACH_START,
+            REG_PACK_EACH_HEAD,
+            use_tlv,
+        )
+        .await
         {
             Ok(probe) => {
                 if pack_probe_matches(&probe, &selected, online_mask) {
@@ -1260,7 +1264,8 @@ async fn poll_selected_pack(
             inner.pack.detail = detail;
             inner.pack.detail_valid = true;
             inner.pack.route_slave = Some(slave);
-            inner.pack.detail_status = format!("PackID {} · 从机 {slave}", inner.pack.detail.pack_id);
+            inner.pack.detail_status =
+                format!("PackID {} · 从机 {slave}", inner.pack.detail.pack_id);
             inner.modbus_online = true;
         }
     }
@@ -1488,11 +1493,7 @@ pub async fn write_holding_registers(
         .map_err(|e| e.to_string())?;
         let mut word = current.first().copied().unwrap_or(0);
         let field_mask = ((1u16 << field.width) - 1) << field.start_bit;
-        let val = values
-            .first()
-            .copied()
-            .unwrap_or(field.value)
-            & ((1u16 << field.width) - 1);
+        let val = values.first().copied().unwrap_or(field.value) & ((1u16 << field.width) - 1);
         word = (word & !field_mask) | (val << field.start_bit);
         vec![word]
     } else if let Some(bit_idx) = bit {
@@ -1645,10 +1646,7 @@ async fn modbus_transaction(
                 "Modbus 响应超时 ({}ms)",
                 MODBUS_TIMEOUT_MS,
             );
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Modbus 响应超时",
-            ));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "Modbus 响应超时"));
         }
     }
 }
@@ -1709,13 +1707,19 @@ mod tests {
         let items = dashboard_page_tl_items(0);
         let batches = super::super::modbus::chunk_tl_batches(&items);
         assert_eq!(batches.len(), 1);
-        assert!(items.iter().any(|item| item.reg_addr == REG_WHOLE_DEVICE_START));
+        assert!(
+            items
+                .iter()
+                .any(|item| item.reg_addr == REG_WHOLE_DEVICE_START)
+        );
         assert!(items.iter().any(|item| {
             item.reg_addr == REG_IOT_INFO_START && item.byte_len == REG_IOT_IDENTITY_COUNT * 2
         }));
-        assert!(items
-            .iter()
-            .any(|item| item.reg_addr == IOT_CLOUD_DNS_REGISTER));
+        assert!(
+            items
+                .iter()
+                .any(|item| item.reg_addr == IOT_CLOUD_DNS_REGISTER)
+        );
         assert!(!items.iter().any(|item| item.reg_addr == REG_LINK_STATUS));
 
         let mut iot = vec![0u16; REG_IOT_IDENTITY_COUNT as usize];

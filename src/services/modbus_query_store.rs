@@ -91,9 +91,8 @@ pub fn load() -> Option<LoadedModbusQuery> {
 }
 
 pub fn save(tabs: &[QueryTabSchema], active_tab: i32) -> std::io::Result<()> {
-    let path = config_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录")
-    })?;
+    let path = config_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录"))?;
 
     let Some(text) = format_config(tabs, active_tab) else {
         return Ok(());

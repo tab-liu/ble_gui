@@ -2,11 +2,11 @@
 
 use slint::ComponentHandle;
 
-use crate::services::ble::notify_poll;
 use crate::services::ble::modbus::PackSelection;
+use crate::services::ble::notify_poll;
 use crate::state::AppContext;
-use crate::ui::bindings::refresh_external_devices;
 use crate::ui::MainWindow;
+use crate::ui::bindings::refresh_external_devices;
 
 pub fn wire(ui: &MainWindow, ctx: &AppContext) {
     let ui_weak = ui.as_weak();

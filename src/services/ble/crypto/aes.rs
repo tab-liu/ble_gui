@@ -4,9 +4,9 @@ use std::io;
 
 use aes::cipher::KeyIvInit;
 use aes::{Aes128, Aes256};
+use cbc::{Decryptor, Encryptor};
 use cipher::block_padding::{NoPadding, ZeroPadding};
 use cipher::{BlockModeDecrypt, BlockModeEncrypt};
-use cbc::{Decryptor, Encryptor};
 
 type Aes128Enc = Encryptor<Aes128>;
 type Aes128Dec = Decryptor<Aes128>;
@@ -38,9 +38,9 @@ fn aes_cbc_with_padding(
             "AES-CBC 数据必须 16 字节对齐",
         ));
     }
-    let iv_arr: [u8; 16] = iv.try_into().map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidData, "AES IV 长度必须为 16")
-    })?;
+    let iv_arr: [u8; 16] = iv
+        .try_into()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "AES IV 长度必须为 16"))?;
 
     match key.len() {
         16 => {

@@ -140,9 +140,10 @@ impl CatalogState {
         });
         let saved = load_saved();
         let (base_vars, overrides) = match saved {
-            Some(cfg) if cfg.version == CONFIG_VERSION && !cfg.vars.is_empty() => {
-                (cfg.vars.into_iter().map(saved_to_var).collect(), cfg.overrides)
-            }
+            Some(cfg) if cfg.version == CONFIG_VERSION && !cfg.vars.is_empty() => (
+                cfg.vars.into_iter().map(saved_to_var).collect(),
+                cfg.overrides,
+            ),
             Some(cfg) => (bundled, cfg.overrides),
             None => (bundled, Vec::new()),
         };
@@ -220,17 +221,13 @@ impl CatalogState {
     fn selected_category(&self) -> Option<String> {
         let cats = self.categories();
         let idx = self.category_index.max(0) as usize;
-        cats.get(idx)
-            .filter(|c| c.as_str() != "全部")
-            .cloned()
+        cats.get(idx).filter(|c| c.as_str() != "全部").cloned()
     }
 
     fn selected_section(&self) -> Option<String> {
         let secs = self.sections();
         let idx = self.section_index.max(0) as usize;
-        secs.get(idx)
-            .filter(|s| s.as_str() != "全部")
-            .cloned()
+        secs.get(idx).filter(|s| s.as_str() != "全部").cloned()
     }
 
     pub fn refilter(&mut self) {

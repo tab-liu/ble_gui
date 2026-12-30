@@ -68,15 +68,13 @@ fn format_config(networks: &[WifiNetwork]) -> Result<String, toml::ser::Error> {
 }
 
 pub fn save(networks: &[WifiNetwork]) -> std::io::Result<()> {
-    let path = config_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录")
-    })?;
+    let path = config_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录"))?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let text = format_config(networks).map_err(|e| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())
-    })?;
+    let text = format_config(networks)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
     fs::write(&path, text)
 }
 

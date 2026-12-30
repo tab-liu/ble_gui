@@ -48,9 +48,7 @@ pub fn parse_register_address(text: &str) -> Result<u16, String> {
     if s.is_empty() {
         return Err("寄存器地址为空".into());
     }
-    let n: u32 = s
-        .parse()
-        .map_err(|_| format!("无法解析寄存器地址: {s}"))?;
+    let n: u32 = s.parse().map_err(|_| format!("无法解析寄存器地址: {s}"))?;
     if (40001..=49999).contains(&n) {
         return Ok((n - 40001) as u16);
     }
@@ -66,9 +64,7 @@ pub fn parse_register_count(text: &str, default: u16) -> u16 {
     if s.is_empty() {
         return default.max(1);
     }
-    s.parse::<u16>()
-        .unwrap_or(default)
-        .clamp(1, 125)
+    s.parse::<u16>().unwrap_or(default).clamp(1, 125)
 }
 
 /// 解析显示倍数；空或无效 → 1（至少 1）。
@@ -186,7 +182,9 @@ fn format_string(values: &[u16]) -> Result<String, String> {
             }
         }
     }
-    Ok(out.trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string())
+    Ok(out
+        .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+        .to_string())
 }
 
 /// 将字符串按 Modbus 寄存器规则编码（寄存器内低字节在前，与 [`format_string`] 互逆）。
@@ -232,8 +230,7 @@ pub fn encode_write_value(
             } else if off {
                 0
             } else {
-                s.parse()
-                    .map_err(|_| format!("无法解析整数: {text}"))?
+                s.parse().map_err(|_| format!("无法解析整数: {text}"))?
             };
             let mut regs = Vec::with_capacity(count);
             for i in 0..count {
@@ -277,20 +274,11 @@ mod tests {
 
     #[test]
     fn integer_debug_hex_plain_and_scaled() {
-        assert_eq!(
-            integer_debug_hex("16", RegValueType::Integer, 1),
-            "0x10"
-        );
-        assert_eq!(
-            integer_debug_hex("12.3", RegValueType::Integer, 10),
-            "0x7B"
-        );
+        assert_eq!(integer_debug_hex("16", RegValueType::Integer, 1), "0x10");
+        assert_eq!(integer_debug_hex("12.3", RegValueType::Integer, 10), "0x7B");
         assert_eq!(integer_debug_hex("—", RegValueType::Integer, 1), "");
         assert_eq!(integer_debug_hex("1.5", RegValueType::Float, 1), "");
-        assert_eq!(
-            integer_debug_hex("等待查询", RegValueType::Integer, 1),
-            ""
-        );
+        assert_eq!(integer_debug_hex("等待查询", RegValueType::Integer, 1), "");
     }
 
     #[test]

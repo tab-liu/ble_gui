@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use slint::{Model, ModelRc, SharedString, VecModel};
 
-use crate::services::modbus_query_store::{QueryItemSchema, QueryTabSchema};
 use crate::services::ble::modbus::{parse_value_type, stored_value_type};
+use crate::services::modbus_query_store::{QueryItemSchema, QueryTabSchema};
 use crate::ui::{ModbusQueryItem, ModbusTab, QueryCardStatus};
 
 pub struct GridLayoutState {

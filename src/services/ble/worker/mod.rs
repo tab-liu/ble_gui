@@ -10,9 +10,9 @@
 //! 再 `peripheral.disconnect()`。界面在 GATT 清理完成之后才标「已断开」。
 
 use std::collections::{HashMap, HashSet};
+use std::future::pending;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::future::pending;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use btleplug::api::{
@@ -24,36 +24,45 @@ use futures::StreamExt;
 use log::{debug, info, warn};
 use tokio::sync::mpsc;
 
+use super::http_ota::run_http_ota;
+use super::ota::run_ble_ota;
 use super::poll::{
-    clear_live_on_disconnect, init_live_on_connect, write_control_register, write_holding_registers,
-    ModbusGate,
+    ModbusGate, clear_live_on_disconnect, init_live_on_connect, write_control_register,
+    write_holding_registers,
 };
 use super::poll_executor::poll_foreground_once;
-use super::poll_policy::{describe_poll_foreground, ensure_dashboard_poll_if_idle, notify_poll, PollForeground, SharedPollPolicy};
+use super::poll_policy::{
+    PollForeground, SharedPollPolicy, describe_poll_foreground, ensure_dashboard_poll_if_idle,
+    notify_poll,
+};
 use super::protocol::{HandshakePhase, ProtocolSession};
-use super::ota::run_ble_ota;
-use super::http_ota::run_http_ota;
+use super::radio::{
+    NO_ADAPTER_HINT, is_radio_unavailable_detail, message_for_scan_failure,
+    radio_unavailable_reason,
+};
 use super::state::{LinkPhase, ScanLinkHint, SharedBleState};
 use super::target::{
-    adv_link_hint_from_properties, is_target_manufacturer_data, is_target_properties, matches_ff00,
-    AdvLinkHint,
+    AdvLinkHint, adv_link_hint_from_properties, is_target_manufacturer_data, is_target_properties,
+    matches_ff00,
 };
 use super::uuids::{notify_uuid, notify_uuid_ff03, write_uuid};
-use super::radio::{
-    is_radio_unavailable_detail, message_for_scan_failure, radio_unavailable_reason, NO_ADAPTER_HINT,
-};
-use crate::services::modbus::{SharedModbusLive, SharedQueryPollLive};
-use crate::services::firmware::{FirmwarePhase, HttpOtaJob, OtaJob, SharedOtaLive};
 use crate::services::ble::modbus::POLL_INTERVAL_MS;
+use crate::services::firmware::{FirmwarePhase, HttpOtaJob, OtaJob, SharedOtaLive};
+use crate::services::modbus::{SharedModbusLive, SharedQueryPollLive};
 
 pub enum BleCommand {
     StartScan,
     StopScan {
         done: Option<tokio::sync::oneshot::Sender<()>>,
     },
-    Connect { address: String },
+    Connect {
+        address: String,
+    },
     Disconnect,
-    WriteRegister { address: u16, value: u16 },
+    WriteRegister {
+        address: u16,
+        value: u16,
+    },
     WriteHolding {
         slave_id: u8,
         address: u16,
@@ -73,12 +82,19 @@ pub enum BleCommand {
         op: super::DisplayHostOp,
         done: tokio::sync::oneshot::Sender<Result<super::DisplayHostReply, String>>,
     },
-    StartOta { job: OtaJob },
-    StartHttpOta { job: HttpOtaJob },
+    StartOta {
+        job: OtaJob,
+    },
+    StartHttpOta {
+        job: HttpOtaJob,
+    },
 }
 
 enum SessionCommand {
-    WriteRegister { address: u16, value: u16 },
+    WriteRegister {
+        address: u16,
+        value: u16,
+    },
     WriteHolding {
         slave_id: u8,
         address: u16,
@@ -98,8 +114,12 @@ enum SessionCommand {
         op: super::DisplayHostOp,
         done: tokio::sync::oneshot::Sender<Result<super::DisplayHostReply, String>>,
     },
-    StartOta { job: OtaJob },
-    StartHttpOta { job: HttpOtaJob },
+    StartOta {
+        job: OtaJob,
+    },
+    StartHttpOta {
+        job: HttpOtaJob,
+    },
 }
 
 include!("support.rs");
@@ -181,11 +201,7 @@ async fn wait_for_ble_adapter(
                 None => return None,
                 Some(BleCommand::StartScan) => break,
                 Some(_) => {
-                    set_phase(
-                        state,
-                        LinkPhase::Idle,
-                        NO_ADAPTER_HINT,
-                    );
+                    set_phase(state, LinkPhase::Idle, NO_ADAPTER_HINT);
                     notify_ui_force(ui_refresh, true);
                 }
             }
@@ -205,8 +221,7 @@ pub async fn worker_main(
     cancel_connect: Arc<AtomicBool>,
     ota_live: SharedOtaLive,
 ) {
-    let Some((_manager, adapter)) =
-        wait_for_ble_adapter(&mut cmd_rx, &state, &ui_refresh).await
+    let Some((_manager, adapter)) = wait_for_ble_adapter(&mut cmd_rx, &state, &ui_refresh).await
     else {
         return;
     };
@@ -367,14 +382,8 @@ pub async fn worker_main(
                     .await
                     .is_err()
                     {
-                        enter_idle(
-                            &adapter,
-                            &state,
-                            &ui_refresh,
-                            &mut scan_task,
-                            "已取消连接",
-                        )
-                        .await;
+                        enter_idle(&adapter, &state, &ui_refresh, &mut scan_task, "已取消连接")
+                            .await;
                         continue;
                     }
                 }
@@ -397,14 +406,8 @@ pub async fn worker_main(
                 }
                 if peripheral.is_none() {
                     if connect_cancelled(&cancel_connect) {
-                        enter_idle(
-                            &adapter,
-                            &state,
-                            &ui_refresh,
-                            &mut scan_task,
-                            "已取消连接",
-                        )
-                        .await;
+                        enter_idle(&adapter, &state, &ui_refresh, &mut scan_task, "已取消连接")
+                            .await;
                         continue;
                     }
                     set_phase(&state, LinkPhase::Connecting, "正在查找设备……");
@@ -439,14 +442,8 @@ pub async fn worker_main(
                             peripheral = Some(p);
                         }
                         Err(RediscoverError::Cancelled) => {
-                            enter_idle(
-                                &adapter,
-                                &state,
-                                &ui_refresh,
-                                &mut scan_task,
-                                "已取消连接",
-                            )
-                            .await;
+                            enter_idle(&adapter, &state, &ui_refresh, &mut scan_task, "已取消连接")
+                                .await;
                             continue;
                         }
                         Err(RediscoverError::Occupied) => {
@@ -488,14 +485,7 @@ pub async fn worker_main(
                 }
 
                 if connect_cancelled(&cancel_connect) {
-                    enter_idle(
-                        &adapter,
-                        &state,
-                        &ui_refresh,
-                        &mut scan_task,
-                        "已取消连接",
-                    )
-                    .await;
+                    enter_idle(&adapter, &state, &ui_refresh, &mut scan_task, "已取消连接").await;
                     continue;
                 }
 
@@ -579,14 +569,7 @@ pub async fn worker_main(
                         } else {
                             format!("连接失败：{err}")
                         };
-                        enter_idle(
-                            &adapter,
-                            &state,
-                            &ui_refresh,
-                            &mut scan_task,
-                            detail,
-                        )
-                        .await;
+                        enter_idle(&adapter, &state, &ui_refresh, &mut scan_task, detail).await;
                     }
                 }
             }
@@ -619,14 +602,7 @@ pub async fn worker_main(
                 )
                 .await
                 {
-                    enter_idle(
-                        &adapter,
-                        &state,
-                        &ui_refresh,
-                        &mut scan_task,
-                        "设备已断开",
-                    )
-                    .await;
+                    enter_idle(&adapter, &state, &ui_refresh, &mut scan_task, "设备已断开").await;
                 }
             }
             BleCommand::WriteRegister { address, value } => {
@@ -634,7 +610,9 @@ pub async fn worker_main(
                     continue;
                 }
                 if let Some(active) = &session {
-                    let _ = active.cmd_tx.send(SessionCommand::WriteRegister { address, value });
+                    let _ = active
+                        .cmd_tx
+                        .send(SessionCommand::WriteRegister { address, value });
                 }
             }
             BleCommand::WriteHolding {
@@ -694,7 +672,8 @@ pub async fn worker_main(
                 }
                 if let Some(active) = &session {
                     if let Err(tokio::sync::mpsc::error::SendError(SessionCommand::DisplayHost {
-                        done, ..
+                        done,
+                        ..
                     })) = active.cmd_tx.send(SessionCommand::DisplayHost { op, done })
                     {
                         let _ = done.send(Err("连接会话已结束".into()));

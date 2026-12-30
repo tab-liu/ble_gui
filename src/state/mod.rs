@@ -13,11 +13,11 @@ use std::sync::{Arc, Mutex};
 use log::warn;
 use slint::{Model, ModelRc, VecModel};
 
-use crate::services::ble::modbus::{parse_register_address, stored_value_type};
 use crate::services::ble::BleService;
-use crate::services::display::DisplayService;
+use crate::services::ble::modbus::{parse_register_address, stored_value_type};
 use crate::services::ble_favorites::{self, FavoriteDevice};
 use crate::services::device_config_store;
+use crate::services::display::DisplayService;
 use crate::services::firmware::FirmwareService;
 use crate::services::modbus::ModbusService;
 use crate::services::modbus_catalog::{CatalogOverride, CatalogState};
@@ -67,7 +67,9 @@ impl AppContext {
         let (tabs, initial_modbus_tab) = match modbus_query_store::load() {
             Some(loaded) => (query::tabs_from_schema(loaded.tabs), loaded.active_tab),
             None => (
-                Rc::new(VecModel::from(vec![ModbusQueryState::empty_tab("默认分组")])),
+                Rc::new(VecModel::from(vec![ModbusQueryState::empty_tab(
+                    "默认分组",
+                )])),
                 0,
             ),
         };

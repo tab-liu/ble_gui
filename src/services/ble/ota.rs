@@ -13,14 +13,10 @@ use std::time::{Duration, Instant};
 use log::{info, warn};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::services::firmware::{
-    FirmwarePhase, OtaJob, SharedOtaLive,
-};
+use crate::services::firmware::{FirmwarePhase, OtaJob, SharedOtaLive};
 
-use super::modbus::{
-    build_read_holding, build_write_multiple, DEFAULT_SLAVE_ID,
-};
-use super::poll::{modbus_read, ModbusGate};
+use super::modbus::{DEFAULT_SLAVE_ID, build_read_holding, build_write_multiple};
+use super::poll::{ModbusGate, modbus_read};
 use super::protocol::ProtocolSession;
 use super::transport::{classify_ota_payload, hex_preview};
 use crate::services::modbus::SharedModbusLive;
@@ -92,11 +88,11 @@ const OTA_START_CMD: u16 = 0x0001;
 /// OTA Start 寄存器 705：高字节 = GROUP_*（1 INV / 2 PACK / 3 IOT / 4 LCD / 7 CHARGE）。
 pub fn ota_group_word(firmware_type: u8) -> u16 {
     match firmware_type {
-        0 => GROUP_IOT,          // DEVICE_IOT
-        3..=10 => GROUP_PACK,    // BMS / PACK*
-        11 | 12 => GROUP_LCD,    // HMI
-        16 => GROUP_CHARGE,      // DEVICE_DC_DC
-        _ => GROUP_INV,          // ARM / DSP / HUB
+        0 => GROUP_IOT,       // DEVICE_IOT
+        3..=10 => GROUP_PACK, // BMS / PACK*
+        11 | 12 => GROUP_LCD, // HMI
+        16 => GROUP_CHARGE,   // DEVICE_DC_DC
+        _ => GROUP_INV,       // ARM / DSP / HUB
     }
 }
 
@@ -151,7 +147,7 @@ pub fn crc16_xmodem(data: &[u8]) -> u16 {
 
 pub fn build_xmodem_1k_packet(firmware: &[u8], packet_index: usize) -> Vec<u8> {
     let seq = ((packet_index + 1) & 0xFF) as u8;
-        let mut packet = vec![XMODEM_PAD; 3 + XMODEM_BLOCK + 2];
+    let mut packet = vec![XMODEM_PAD; 3 + XMODEM_BLOCK + 2];
     packet[0] = XMODEM_STX;
     packet[1] = seq;
     packet[2] = 0xFF - seq;
@@ -166,7 +162,12 @@ pub fn build_xmodem_1k_packet(firmware: &[u8], packet_index: usize) -> Vec<u8> {
     packet
 }
 
-pub fn build_ota_start_request(slave_id: u8, firmware_type: u8, version: u32, file_len: usize) -> Result<Vec<u8>, String> {
+pub fn build_ota_start_request(
+    slave_id: u8,
+    firmware_type: u8,
+    version: u32,
+    file_len: usize,
+) -> Result<Vec<u8>, String> {
     if file_len == 0 {
         return Err("固件文件为空".into());
     }
@@ -222,9 +223,17 @@ pub(crate) fn fail(ota: &SharedOtaLive, ui: &super::UiRefreshSlot, reason: impl 
     if let Ok(mut g) = ota.lock() {
         g.running = false;
         g.phase = FirmwarePhase::Failed;
-        g.result_text = if g.cancel { "已停止".into() } else { "升级失败".into() };
+        g.result_text = if g.cancel {
+            "已停止".into()
+        } else {
+            "升级失败".into()
+        };
         g.fail_reason = reason.clone();
-        g.stage_text = if g.cancel { "已停止".into() } else { "升级失败".into() };
+        g.stage_text = if g.cancel {
+            "已停止".into()
+        } else {
+            "升级失败".into()
+        };
         g.status_text = reason;
         g.freeze_elapsed();
     }
@@ -380,9 +389,7 @@ pub(crate) async fn send_air(
             air.len(),
         );
     }
-    write_tx
-        .send(air)
-        .map_err(|_| "写通道已关闭".to_string())?;
+    write_tx.send(air).map_err(|_| "写通道已关闭".to_string())?;
     Ok(())
 }
 
@@ -455,10 +462,7 @@ async fn wait_control_ex(
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            let (pending, preview) = protocol
-                .lock()
-                .expect("protocol lock")
-                .rx_pending_debug();
+            let (pending, preview) = protocol.lock().expect("protocol lock").rx_pending_debug();
             warn!(
                 target: "ble_gui::ota",
                 "wait {} 超时：已解码 {} 包 / {}B last={} fc10_ack={} saw_C={} leftover={}B {}",
@@ -495,9 +499,8 @@ pub(crate) struct DistProgress {
 
 /// HTTP 下载阶段 `where=3`（服务器→IOT）或已有进度，视为设备已开始处理命令。
 pub(crate) fn dist_started(values: &[u16], firmware_type: u8) -> bool {
-    pick_distribution_slot(values, firmware_type, -1).is_some_and(|found| {
-        found.depth == 3 || found.progress > 0 || found.error_code != 0
-    })
+    pick_distribution_slot(values, firmware_type, -1)
+        .is_some_and(|found| found.depth == 3 || found.progress > 0 || found.error_code != 0)
 }
 
 pub(crate) enum DistOutcome {
@@ -601,7 +604,11 @@ pub(crate) async fn wait_ota_distribution(
     }
 }
 
-pub(crate) fn pick_distribution_slot(values: &[u16], firmware_type: u8, locked_slot: i32) -> Option<DistProgress> {
+pub(crate) fn pick_distribution_slot(
+    values: &[u16],
+    firmware_type: u8,
+    locked_slot: i32,
+) -> Option<DistProgress> {
     if values.len() < OTA_DIST_COUNT as usize {
         return None;
     }
@@ -626,7 +633,11 @@ pub(crate) fn pick_distribution_slot(values: &[u16], firmware_type: u8, locked_s
             let file_depth = file & 0xFF;
             let progress = ((pct >> 8) & 0xFF) as i32;
             let err = (pct & 0xFF) as i32;
-            let depth = if state_depth != 0 { state_depth } else { file_depth };
+            let depth = if state_depth != 0 {
+                state_depth
+            } else {
+                file_depth
+            };
             let mut score = progress;
             if active == 1 {
                 score += 1000;
@@ -660,7 +671,11 @@ pub(crate) fn pick_distribution_slot(values: &[u16], firmware_type: u8, locked_s
     Some(DistProgress {
         progress: ((pct >> 8) & 0xFF).min(100) as i32,
         error_code: (pct & 0xFF) as i32,
-        depth: if state_depth != 0 { state_depth } else { file_depth },
+        depth: if state_depth != 0 {
+            state_depth
+        } else {
+            file_depth
+        },
         slot: selected,
     })
 }
@@ -692,14 +707,14 @@ pub async fn run_ble_ota(
         .unwrap_or(DEFAULT_SLAVE_ID);
     let file_len = job.firmware.len();
     let packet_total = (file_len + 1023) / 1024;
-    let start_req = match build_ota_start_request(slave_id, job.firmware_type, job.version, file_len)
-    {
-        Ok(r) => r,
-        Err(err) => {
-            fail(ota, ui, err);
-            return;
-        }
-    };
+    let start_req =
+        match build_ota_start_request(slave_id, job.firmware_type, job.version, file_len) {
+            Ok(r) => r,
+            Err(err) => {
+                fail(ota, ui, err);
+                return;
+            }
+        };
 
     info!(
         target: "ble_gui::ota",
@@ -773,7 +788,10 @@ pub async fn run_ble_ota(
             "OTA Start 第 {attempt}/{START_ATTEMPTS} 次发送，等待 C(0x43) 最长 {}s",
             wait.as_secs(),
         );
-        if send_air(protocol, write_tx, &start_req, &format!("START-{attempt}")).await.is_err() {
+        if send_air(protocol, write_tx, &start_req, &format!("START-{attempt}"))
+            .await
+            .is_err()
+        {
             warn!(target: "ble_gui::ota", "OTA Start 第 {attempt} 次空口发送失败");
             continue;
         }
@@ -987,11 +1005,7 @@ pub async fn run_ble_ota(
     drop(_guard);
 
     if is_iot_self_upgrade(job.firmware_type) {
-        succeed(
-            ota,
-            ui,
-            "升级成功：蓝牙传输完成，设备即将重启".to_string(),
-        );
+        succeed(ota, ui, "升级成功：蓝牙传输完成，设备即将重启".to_string());
         info!(target: "ble_gui::ota", "IOT 自升级完成，主动断开蓝牙并重新扫描");
         return;
     }

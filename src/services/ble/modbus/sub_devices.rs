@@ -5,7 +5,7 @@
 
 use log::info;
 
-use super::rtu::{verify_crc, FC_WRITE_MULTIPLE};
+use super::rtu::{FC_WRITE_MULTIPLE, verify_crc};
 use super::tlv::REG_21000;
 use crate::services::modbus::{SharedModbusLive, SubDevice};
 
@@ -59,11 +59,7 @@ fn parse_reg21000_payload(ver: u16, data: &[u8]) -> Option<SubDeviceReport> {
         }
         offset += POINT_BIND_INFO_BYTES;
     }
-    Some(SubDeviceReport {
-        ver,
-        bias,
-        devices,
-    })
+    Some(SubDeviceReport { ver, bias, devices })
 }
 
 fn parse_point_bind_info(data: &[u8]) -> Option<SubDevice> {
@@ -98,9 +94,10 @@ fn parse_point_bind_info(data: &[u8]) -> Option<SubDevice> {
 }
 
 fn combine_u64(words: &[u16]) -> u64 {
-    words.iter().enumerate().fold(0u64, |acc, (i, &w)| {
-        acc | ((w as u64) << (16 * i))
-    })
+    words
+        .iter()
+        .enumerate()
+        .fold(0u64, |acc, (i, &w)| acc | ((w as u64) << (16 * i)))
 }
 
 pub fn apply_sub_device_report(live: &SharedModbusLive, report: SubDeviceReport) {
@@ -319,10 +316,8 @@ mod tests {
 
     #[test]
     fn parse_device_log_fc10_ver1() {
-        let frame = hex::decode(
-            "00105208000a1400010000000000000001e85893d30264000000003c85",
-        )
-        .unwrap();
+        let frame =
+            hex::decode("00105208000a1400010000000000000001e85893d30264000000003c85").unwrap();
         let report = parse_reg21000_report_frame(&frame).expect("21000 绑定帧");
         assert_eq!(report.ver, 1);
         assert_eq!(report.bias, 0);

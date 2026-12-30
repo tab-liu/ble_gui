@@ -97,13 +97,11 @@ pub fn save(
     active_group: i32,
     group_count: usize,
 ) -> std::io::Result<()> {
-    let path = config_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录")
-    })?;
+    let path = config_path()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "无法确定配置目录"))?;
 
-    let text = format_config(custom_groups, active_group, group_count).map_err(|e| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, e)
-    })?;
+    let text = format_config(custom_groups, active_group, group_count)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

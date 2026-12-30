@@ -75,19 +75,11 @@ fn write_app_icns(png: &[u8]) {
         (IconType::RGBA32_256x256, 256),
         (IconType::RGBA32_512x512, 512),
     ] {
-        let resized = image::imageops::resize(
-            &base,
-            size,
-            size,
-            image::imageops::FilterType::Lanczos3,
-        );
-        let icns_img = IcnsImage::from_data(
-            icns::PixelFormat::RGBA,
-            size,
-            size,
-            resized.into_raw(),
-        )
-        .expect("icns image from rgba");
+        let resized =
+            image::imageops::resize(&base, size, size, image::imageops::FilterType::Lanczos3);
+        let icns_img =
+            IcnsImage::from_data(icns::PixelFormat::RGBA, size, size, resized.into_raw())
+                .expect("icns image from rgba");
         if let Err(err) = family.add_icon_with_type(&icns_img, ty) {
             eprintln!("cargo:warning=icns skip {size}x{size}: {err}");
         }
@@ -116,7 +108,11 @@ fn png_payload_from_ico(ico: &[u8]) -> Option<Vec<u8>> {
             break;
         }
         let width = if ico[e] == 0 { 256 } else { u32::from(ico[e]) };
-        let height = if ico[e + 1] == 0 { 256 } else { u32::from(ico[e + 1]) };
+        let height = if ico[e + 1] == 0 {
+            256
+        } else {
+            u32::from(ico[e + 1])
+        };
         let nbytes = u32::from_le_bytes(ico[e + 8..e + 12].try_into().ok()?) as usize;
         let offset = u32::from_le_bytes(ico[e + 12..e + 16].try_into().ok()?) as usize;
         let end = offset.checked_add(nbytes)?;

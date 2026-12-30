@@ -11,15 +11,15 @@ pub mod device_config;
 pub mod display;
 pub mod external;
 pub mod fault;
-pub mod screen;
 pub mod firmware_upgrade;
 pub mod modbus_query;
+pub mod screen;
 pub mod wifi_provision;
 
 use crate::services::poll_sync::sync_poll_policy;
 use crate::state::{AppContext, AppPage};
 use crate::ui::bindings;
-use crate::ui::{clipboard, MainWindow};
+use crate::ui::{MainWindow, clipboard};
 
 /// 切换页面并同步至 Slint 与 worker 轮询策略。
 pub fn set_app_page(ui: &MainWindow, ctx: &AppContext, page: AppPage) {

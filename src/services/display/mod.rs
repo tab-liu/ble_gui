@@ -15,9 +15,9 @@ use crate::services::ble::runtime::TokioRuntime;
 use crate::services::ble::{BleService, DisplayHostOp, DisplayHostReply};
 
 pub use frame::format_mac;
-use screen::{unix_timestamp, Realtime, Settings};
+use screen::{Realtime, Settings, unix_timestamp};
 
-pub use frame::{open_screen_mfg, parse_payload_hex, OpenedScreen};
+pub use frame::{OpenedScreen, open_screen_mfg, parse_payload_hex};
 
 /// 模拟主机的广播名。连上后打开 Display 页。
 pub fn is_display_device(name: &str) -> bool {
@@ -89,7 +89,15 @@ impl DisplayService {
         push(&self.shared);
     }
 
-    pub fn set_realtime(&self, soc: i32, minutes: i32, energy: i32, input: i32, output: i32, status: i32) {
+    pub fn set_realtime(
+        &self,
+        soc: i32,
+        minutes: i32,
+        energy: i32,
+        input: i32,
+        output: i32,
+        status: i32,
+    ) {
         *self.shared.realtime.lock().expect("realtime") =
             Realtime::from_ui(soc, minutes, energy, input, output, status);
     }

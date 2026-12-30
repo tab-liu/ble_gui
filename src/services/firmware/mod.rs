@@ -23,10 +23,10 @@ pub mod lan;
 pub mod ota_pack;
 
 use header::{
-    classify, part_number_wire, part_revision, same_part_family, wire_version_for_device,
-    FirmwareInfo, FIRMWARE_MAX_BYTES,
+    FIRMWARE_MAX_BYTES, FirmwareInfo, classify, part_number_wire, part_revision, same_part_family,
+    wire_version_for_device,
 };
-use http_cmd::{check_http_lan, format_not_same_lan, HttpNetCheck};
+use http_cmd::{HttpNetCheck, check_http_lan, format_not_same_lan};
 
 pub use crate::ui::FirmwarePhase;
 
@@ -271,7 +271,10 @@ impl FirmwareService {
         let ota = self.ota.lock().ok();
         let version_ok = parse_ota_version_text(&inner.ota_version_text).is_ok();
         let parse_ok = inner.selected.is_some();
-        let type_ready = inner.selected.as_ref().is_some_and(|sel| sel.info.type_ready);
+        let type_ready = inner
+            .selected
+            .as_ref()
+            .is_some_and(|sel| sel.info.type_ready);
         let running = ota.as_ref().is_some_and(|g| g.running);
         let ota_phase = ota.as_ref().map(|g| g.phase).unwrap_or(FirmwarePhase::Idle);
         let phase = if running {
@@ -284,44 +287,52 @@ impl FirmwareService {
         let pc = ota.as_ref().map(|g| g.pc_percent).unwrap_or(0);
         let device = ota.as_ref().map(|g| g.device_percent).unwrap_or(0);
         let ble_only = ota.as_ref().map(|g| g.ble_only).unwrap_or(false);
-        let (file_name, file_size_text, md5, type_text, image_version, layout_text, parse_source, dev_model) =
-            if let Some(sel) = &inner.selected {
-                (
-                    sel.name.clone(),
-                    format_size(sel.size),
-                    sel.md5.clone(),
-                    if sel.info.layout == header::HeaderLayout::Le5010 {
-                        "LE5010".into()
-                    } else if !sel.info.type_ready {
-                        "未选择".into()
-                    } else {
-                        format!("{}  ·  {}", sel.info.type_name(), sel.info.type_code)
-                    },
-                    sel.info.version_text(),
-                    sel.info.layout.label().to_string(),
-                    if sel.info.parse_source.is_empty() {
-                        "—".into()
-                    } else {
-                        sel.info.parse_source.clone()
-                    },
-                    if sel.info.dev_model.is_empty() {
-                        "—".into()
-                    } else {
-                        sel.info.dev_model.clone()
-                    },
-                )
-            } else {
-                (
-                    "未选择".into(),
-                    "—".into(),
-                    "—".into(),
-                    "—".into(),
-                    "—".into(),
-                    "—".into(),
-                    "—".into(),
-                    "—".into(),
-                )
-            };
+        let (
+            file_name,
+            file_size_text,
+            md5,
+            type_text,
+            image_version,
+            layout_text,
+            parse_source,
+            dev_model,
+        ) = if let Some(sel) = &inner.selected {
+            (
+                sel.name.clone(),
+                format_size(sel.size),
+                sel.md5.clone(),
+                if sel.info.layout == header::HeaderLayout::Le5010 {
+                    "LE5010".into()
+                } else if !sel.info.type_ready {
+                    "未选择".into()
+                } else {
+                    format!("{}  ·  {}", sel.info.type_name(), sel.info.type_code)
+                },
+                sel.info.version_text(),
+                sel.info.layout.label().to_string(),
+                if sel.info.parse_source.is_empty() {
+                    "—".into()
+                } else {
+                    sel.info.parse_source.clone()
+                },
+                if sel.info.dev_model.is_empty() {
+                    "—".into()
+                } else {
+                    sel.info.dev_model.clone()
+                },
+            )
+        } else {
+            (
+                "未选择".into(),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+            )
+        };
 
         let (pack_crc_text, pack_sign_text, pack_sign_ok) = inner
             .selected
@@ -350,7 +361,10 @@ impl FirmwareService {
         });
         let status_text = if let Some(err) = &inner.parse_error {
             err.clone()
-        } else if running || ota_phase == FirmwarePhase::Success || ota_phase == FirmwarePhase::Failed {
+        } else if running
+            || ota_phase == FirmwarePhase::Success
+            || ota_phase == FirmwarePhase::Failed
+        {
             ota.as_ref()
                 .map(|g| g.status_text.clone())
                 .unwrap_or_default()
@@ -362,31 +376,31 @@ impl FirmwareService {
             inner.status_text.clone()
         };
 
-        let stage_text = if running || ota_phase == FirmwarePhase::Success || ota_phase == FirmwarePhase::Failed {
-            ota.as_ref()
-                .map(|g| g.stage_text.clone())
-                .unwrap_or_else(|| inner.stage_text.clone())
-        } else {
-            inner.stage_text.clone()
-        };
-
-        let elapsed_text = ota
-            .as_ref()
-            .map(|g| elapsed_display(g))
-            .unwrap_or_default();
-
-        let (result_text, fail_reason) = if ota_phase == FirmwarePhase::Success || ota_phase == FirmwarePhase::Failed {
-            (
+        let stage_text =
+            if running || ota_phase == FirmwarePhase::Success || ota_phase == FirmwarePhase::Failed
+            {
                 ota.as_ref()
-                    .map(|g| g.result_text.clone())
-                    .unwrap_or_else(|| inner.result_text.clone()),
-                ota.as_ref()
-                    .map(|g| g.fail_reason.clone())
-                    .unwrap_or_else(|| inner.fail_reason.clone()),
-            )
-        } else {
-            (inner.result_text.clone(), inner.fail_reason.clone())
-        };
+                    .map(|g| g.stage_text.clone())
+                    .unwrap_or_else(|| inner.stage_text.clone())
+            } else {
+                inner.stage_text.clone()
+            };
+
+        let elapsed_text = ota.as_ref().map(|g| elapsed_display(g)).unwrap_or_default();
+
+        let (result_text, fail_reason) =
+            if ota_phase == FirmwarePhase::Success || ota_phase == FirmwarePhase::Failed {
+                (
+                    ota.as_ref()
+                        .map(|g| g.result_text.clone())
+                        .unwrap_or_else(|| inner.result_text.clone()),
+                    ota.as_ref()
+                        .map(|g| g.fail_reason.clone())
+                        .unwrap_or_else(|| inner.fail_reason.clone()),
+                )
+            } else {
+                (inner.result_text.clone(), inner.fail_reason.clone())
+            };
 
         FirmwareSnapshot {
             device_version: inner.device_version.clone(),
@@ -430,11 +444,7 @@ impl FirmwareService {
                 .selected
                 .as_ref()
                 .is_some_and(|sel| sel.info.layout == header::HeaderLayout::Unknown),
-            type_index: inner
-                .selected
-                .as_ref()
-                .map(manual_type_index)
-                .unwrap_or(0),
+            type_index: inner.selected.as_ref().map(manual_type_index).unwrap_or(0),
         }
     }
 
@@ -537,7 +547,11 @@ impl FirmwareService {
                 inner.status_text = inner.fail_reason.clone();
                 return None;
             }
-            if inner.selected.as_ref().is_some_and(|sel| !sel.info.type_ready) {
+            if inner
+                .selected
+                .as_ref()
+                .is_some_and(|sel| !sel.info.type_ready)
+            {
                 inner.phase = FirmwarePhase::Failed;
                 inner.result_text = "升级失败".into();
                 inner.fail_reason = "请先选择固件类型".into();
@@ -561,7 +575,8 @@ impl FirmwareService {
             if parse_ota_version_text(&inner.ota_version_text).is_err() {
                 inner.phase = FirmwarePhase::Failed;
                 inner.result_text = "升级失败".into();
-                inner.fail_reason = "请填写料号版本号（IOT 整包读不到，需手填设备当前软件版本）".into();
+                inner.fail_reason =
+                    "请填写料号版本号（IOT 整包读不到，需手填设备当前软件版本）".into();
                 inner.status_text = inner.fail_reason.clone();
                 return None;
             }
@@ -885,12 +900,9 @@ fn auto_ota_version_text(
     if !info.type_ready {
         return String::new();
     }
-    if let Some(dev) = matching_device_version(
-        info.type_code,
-        info.version,
-        device_software,
-        device_iot,
-    ) {
+    if let Some(dev) =
+        matching_device_version(info.type_code, info.version, device_software, device_iot)
+    {
         return part_number_wire(dev).to_string();
     }
     if info.version != 0 {
@@ -987,7 +999,10 @@ fn part_mismatch_message(
     if peers.is_empty() {
         return None;
     }
-    if peers.iter().any(|version| same_part_family(*version, file_version)) {
+    if peers
+        .iter()
+        .any(|version| same_part_family(*version, file_version))
+    {
         return None;
     }
     let name = header::format_software_name(u16::from(file_type), file_version);
@@ -1091,8 +1106,14 @@ mod tests {
         info.version = 0;
         info.type_code = 0;
         info.layout = header::HeaderLayout::IotRaw;
-        assert_eq!(auto_ota_version_text(&info, Some(100600108), &[]), "100600199");
-        assert_eq!(auto_ota_version_text(&info, None, &[]), IOT_DEFAULT_OTA_VERSION.to_string());
+        assert_eq!(
+            auto_ota_version_text(&info, Some(100600108), &[]),
+            "100600199"
+        );
+        assert_eq!(
+            auto_ota_version_text(&info, None, &[]),
+            IOT_DEFAULT_OTA_VERSION.to_string()
+        );
         info.layout = header::HeaderLayout::Packed8;
         info.type_code = 2;
         info.version = 100620311;

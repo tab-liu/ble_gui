@@ -50,7 +50,14 @@ impl Default for Settings {
 }
 
 impl Realtime {
-    pub fn from_ui(soc: i32, minutes: i32, energy: i32, input: i32, output: i32, status: i32) -> Self {
+    pub fn from_ui(
+        soc: i32,
+        minutes: i32,
+        energy: i32,
+        input: i32,
+        output: i32,
+        status: i32,
+    ) -> Self {
         Self {
             soc: clamp_u8(soc, 100),
             charge_minutes: clamp_u16(minutes),
@@ -112,7 +119,14 @@ impl Settings {
 
 /// 把本地时钟的年月日时分秒原样写成时间戳。磁吸屏用 `localtime` 显示，时区是 UTC，
 /// 所以这里按这组数字本身编码，屏幕上看到的就是电脑本地时间。
-pub fn unix_timestamp(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32) -> Result<u32, String> {
+pub fn unix_timestamp(
+    year: i32,
+    month: i32,
+    day: i32,
+    hour: i32,
+    minute: i32,
+    second: i32,
+) -> Result<u32, String> {
     let date = chrono::NaiveDate::from_ymd_opt(year, month as u32, day as u32)
         .ok_or_else(|| "日期无效".to_string())?;
     let time = chrono::NaiveTime::from_hms_opt(hour as u32, minute as u32, second as u32)
@@ -155,14 +169,17 @@ mod tests {
         assert_eq!(&packed[7..9], &50u16.to_le_bytes());
         assert_eq!(packed[9], 21);
         assert_eq!(&packed[10..], &[0; 6]);
-        assert_eq!(Realtime::unpack(&packed), Realtime {
-            soc: 80,
-            charge_minutes: 15,
-            energy_line: 0x0300,
-            input_power: 100,
-            output_power: 50,
-            status: 21,
-        });
+        assert_eq!(
+            Realtime::unpack(&packed),
+            Realtime {
+                soc: 80,
+                charge_minutes: 15,
+                energy_line: 0x0300,
+                input_power: 100,
+                output_power: 50,
+                status: 21,
+            }
+        );
     }
 
     #[test]

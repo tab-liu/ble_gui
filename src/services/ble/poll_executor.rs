@@ -19,16 +19,16 @@ use crate::services::modbus::{
 };
 
 use super::modbus::{
-    build_read_holding, coalesce_contiguous_tl_reads, format_query_value, tlv_block_register_values,
-    MODBUS_TLV_MAX_ITEMS_PER_BATCH,
+    MODBUS_TLV_MAX_ITEMS_PER_BATCH, build_read_holding, coalesce_contiguous_tl_reads,
+    format_query_value, tlv_block_register_values,
 };
 use super::poll::{
-    modbus_read, modbus_tlv_read, poll_dashboard, poll_external_devices,
-    poll_fault_alarm, probe_modbus_capabilities, read_device_info_once, ModbusGate,
+    ModbusGate, modbus_read, modbus_tlv_read, poll_dashboard, poll_external_devices,
+    poll_fault_alarm, probe_modbus_capabilities, read_device_info_once,
 };
 use super::poll_policy::{
-    describe_poll_foreground, effective_foreground, ensure_dashboard_poll_if_idle, PollForeground,
-    QueryPollItemSpec, SharedPollPolicy,
+    PollForeground, QueryPollItemSpec, SharedPollPolicy, describe_poll_foreground,
+    effective_foreground, ensure_dashboard_poll_if_idle,
 };
 use super::protocol::ProtocolSession;
 
@@ -457,9 +457,9 @@ pub async fn poll_foreground_once(
             gate,
         )
         .await;
-        let loaded = modbus_live.lock().is_ok_and(|live| {
-            live.device_info_loaded && live.identity_loaded
-        });
+        let loaded = modbus_live
+            .lock()
+            .is_ok_and(|live| live.device_info_loaded && live.identity_loaded);
         if !loaded {
             super::link_log::link_mark("属性或版本没在组合读里拿齐，开始分段补读");
             let fill_started = std::time::Instant::now();
