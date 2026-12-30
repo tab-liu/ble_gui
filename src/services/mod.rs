@@ -6,6 +6,7 @@
 //! | [`modbus`] | UI 可读的仪表板与查询轮询共享快照 |
 //! | [`poll_sync`] | 根据当前页面把轮询策略推给 worker |
 //! | [`modbus_query_store`] | Modbus 查询页 TOML 持久化 |
+//! | [`modbus_catalog`] | 内部寄存器变量表：按地址/分类/搜索选择 |
 //! | [`device_config_store`] | 设备配置自定义分组 TOML 持久化 |
 //! | [`wifi_cred_store`] | 配网用过的 WiFi SSID/密码 |
 //! | [`config_dir`] | 本机配置目录（各 TOML 共用） |
@@ -22,6 +23,7 @@ pub mod config_dir;
 pub mod device_config_store;
 pub mod firmware;
 pub mod modbus;
+pub mod modbus_catalog;
 pub mod modbus_query_store;
 pub mod poll_sync;
 pub mod theme;

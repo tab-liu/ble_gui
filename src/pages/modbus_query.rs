@@ -958,6 +958,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         ui.set_query_form_register(SharedString::default());
         ui.set_query_form_value_type_index(0);
         ui.set_show_add_query_form(true);
+        crate::pages::catalog_picker::reset_picker(&ui, &ctx_panel);
     });
 
     let ui_weak = ui.as_weak();
@@ -1009,6 +1010,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             items_vec.push(item);
         }
         drop(st);
+        crate::pages::catalog_picker::remember_query_form(&ui, &ctx_add);
         clear_query_form(&ui);
         set_query_hint(&ui, "");
         update_tab_items(&ctx_add, &ui, tab_idx, items_vec);
@@ -1060,6 +1062,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         ui.set_query_form_register_count(item.register_count.to_string().into());
         ui.set_query_form_scale(item.scale.to_string().into());
         ui.set_show_add_query_form(true);
+        crate::pages::catalog_picker::reset_picker(&ui, &ctx_edit);
     });
 
     let ui_weak = ui.as_weak();

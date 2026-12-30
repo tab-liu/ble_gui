@@ -5,6 +5,7 @@
 //! - 轮询结果合并函数（如 `apply_*_poll_results`）由 worker 事件回调调用
 //! - 改列表结构后调用对应 `*_store::save` 与 `poll_sync::sync_poll_policy`
 
+pub mod catalog_picker;
 pub mod dashboard;
 pub mod device_config;
 pub mod display;
@@ -47,6 +48,7 @@ pub fn set_app_page(ui: &MainWindow, ctx: &AppContext, page: AppPage) {
 pub fn wire_all(ui: &MainWindow, ctx: &AppContext) {
     ui.on_copy_text(|text| clipboard::copy_text(text.as_str()));
     dashboard::wire(ui, ctx);
+    catalog_picker::wire(ui, ctx);
     modbus_query::wire(ui, ctx);
     device_config::wire(ui, ctx);
     external::wire(ui, ctx);

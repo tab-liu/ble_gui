@@ -13,12 +13,14 @@ use std::sync::{Arc, Mutex};
 use log::warn;
 use slint::{Model, ModelRc, VecModel};
 
+use crate::services::ble::modbus::{parse_register_address, stored_value_type};
 use crate::services::ble::BleService;
 use crate::services::display::DisplayService;
 use crate::services::ble_favorites::{self, FavoriteDevice};
 use crate::services::device_config_store;
 use crate::services::firmware::FirmwareService;
 use crate::services::modbus::ModbusService;
+use crate::services::modbus_catalog::{CatalogOverride, CatalogState};
 use crate::services::modbus_query_store;
 use crate::services::theme::ThemeService;
 use crate::ui::MainWindow;
@@ -41,6 +43,7 @@ pub struct AppState {
 #[derive(Clone)]
 pub struct AppContext {
     pub state: Rc<RefCell<AppState>>,
+    pub catalog: Rc<RefCell<CatalogState>>,
     pub ble: BleService,
     pub display: DisplayService,
     pub modbus: ModbusService,
@@ -85,11 +88,14 @@ impl AppContext {
             };
 
         let ota = crate::services::firmware::new_shared_ota();
+        let mut catalog = CatalogState::load();
+        catalog.seed_from_live(&live_overrides(&tabs, &config_groups));
         Self {
             state: Rc::new(RefCell::new(AppState {
                 modbus_query: ModbusQueryState::new(tabs),
                 device_config: DeviceConfigState::new(config_groups, config_builtin),
             })),
+            catalog: Rc::new(RefCell::new(catalog)),
             ble: BleService::new(modbus_live, query_live, query_generation, ota.clone()),
             display: DisplayService::new(),
             modbus,
@@ -99,6 +105,11 @@ impl AppContext {
             initial_modbus_tab,
             initial_device_config_group,
         }
+    }
+
+    pub fn live_catalog_overrides(&self) -> Vec<CatalogOverride> {
+        let st = self.state.borrow();
+        live_overrides(&st.modbus_query.tabs, &st.device_config.groups)
     }
 
     pub fn bind_modbus_tabs(&self, ui: &MainWindow) {
@@ -131,4 +142,58 @@ impl AppContext {
                 .map(|d| d.name.clone())
         })
     }
+}
+
+fn live_overrides(
+    tabs: &Rc<VecModel<crate::ui::ModbusTab>>,
+    groups: &Rc<VecModel<crate::ui::DeviceConfigGroup>>,
+) -> Vec<CatalogOverride> {
+    let mut items = Vec::new();
+    for i in 0..tabs.row_count() {
+        let Some(tab) = tabs.row_data(i) else {
+            continue;
+        };
+        for j in 0..tab.items.row_count() {
+            let Some(item) = tab.items.row_data(j) else {
+                continue;
+            };
+            if let Some(over) = override_from_query(&item) {
+                items.push(over);
+            }
+        }
+    }
+    for i in 0..groups.row_count() {
+        let Some(group) = groups.row_data(i) else {
+            continue;
+        };
+        if group.builtin {
+            continue;
+        }
+        for j in 0..group.items.row_count() {
+            let Some(item) = group.items.row_data(j) else {
+                continue;
+            };
+            if let Ok(start) = parse_register_address(item.register.as_str()) {
+                items.push(CatalogOverride {
+                    start,
+                    count: item.register_count.clamp(1, 125) as u16,
+                    name: item.name.to_string(),
+                    value_type: stored_value_type(item.value_type).to_string(),
+                    scale: 0,
+                });
+            }
+        }
+    }
+    items
+}
+
+fn override_from_query(item: &crate::ui::ModbusQueryItem) -> Option<CatalogOverride> {
+    let start = parse_register_address(item.register.as_str()).ok()?;
+    Some(CatalogOverride {
+        start,
+        count: item.register_count.clamp(1, 125) as u16,
+        name: item.name.to_string(),
+        value_type: stored_value_type(item.value_type).to_string(),
+        scale: item.scale.max(1),
+    })
 }

@@ -1,0 +1,114 @@
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { CatalogMatch } from "../types.slint";
+import { Theme } from "../theme.slint";
+import { ToolbarButton } from "toolbar_button.slint";
+
+/// 按搜索 / 分类 / 分段挑选协议变量，点选后由页面回填表单。
+export component RegisterPicker inherits VerticalLayout {
+    in property <string> catalog-status;
+    in-out property <string> catalog-search;
+    in property <[string]> catalog-categories;
+    in-out property <int> catalog-category-index;
+    in property <[string]> catalog-sections;
+    in-out property <int> catalog-section-index;
+    in property <[CatalogMatch]> catalog-matches;
+    in property <int> catalog-selected-match: -1;
+    in property <string> catalog-match-hint;
+
+    callback search-edited(string);
+    callback category-selected(int);
+    callback section-selected(int);
+    callback pick-match(int);
+    callback import-current();
+
+    spacing: 6px;
+
+    HorizontalLayout {
+        spacing: 6px;
+        cross-axis-alignment: center;
+
+        Text {
+            text: "选择";
+            color: Theme.text-muted;
+            font-size: 11px;
+            min-width: 28px;
+        }
+
+        LineEdit {
+            horizontal-stretch: 1;
+            min-width: 80px;
+            text <=> root.catalog-search;
+            placeholder-text: "地址、名称或分类";
+            edited => { root.search-edited(self.text); }
+        }
+
+        ComboBox {
+            width: 150px;
+            model: root.catalog-categories;
+            current-index <=> root.catalog-category-index;
+            selected(_) => { root.category-selected(root.catalog-category-index); }
+        }
+
+        ComboBox {
+            width: 150px;
+            model: root.catalog-sections;
+            current-index <=> root.catalog-section-index;
+            selected(_) => { root.section-selected(root.catalog-section-index); }
+        }
+
+        ToolbarButton {
+            text: "导入当前";
+            clicked => { root.import-current(); }
+        }
+    }
+
+    if root.catalog-status != "" || root.catalog-match-hint != "": Text {
+        text: root.catalog-match-hint != "" ? root.catalog-match-hint : root.catalog-status;
+        color: Theme.text-dim;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        height: 96px;
+        border-radius: 6px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        ScrollView {
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                alignment: start;
+
+                for item[index] in root.catalog-matches: TouchArea {
+                    height: 22px;
+                    clicked => { root.pick-match(index); }
+
+                    Rectangle {
+                        background: root.catalog-selected-match == index ? Theme.bg-nav-selected : transparent;
+                        border-radius: 4px;
+
+                        Text {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            height: 100%;
+                            text: item.label;
+                            color: Theme.text-primary;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                if root.catalog-matches.length == 0: Text {
+                    text: "没有匹配的变量，可改搜索或直接手填下方字段";
+                    color: Theme.text-dim;
+                    font-size: 11px;
+                }
+            }
+        }
+    }
+}

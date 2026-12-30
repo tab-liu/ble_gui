@@ -86,6 +86,7 @@
 //! ### 配置落盘
 //!
 //! - Modbus 查询：`modbus_query.toml`
+//! - 内部变量表：`modbus_catalog.toml`
 //! - 设备配置：`device_config.toml`
 //! - WiFi 凭据：`wifi_networks.toml`
 //! - 收藏设备（以 MAC 为键，广播名仅展示）：`favorites.toml`

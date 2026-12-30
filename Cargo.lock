@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "ble_gui"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "aes",
  "arboard",
@@ -626,6 +626,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "serde",
+ "serde_json",
  "sha2",
  "slint",
  "slint-build",

@@ -9,6 +9,8 @@ import { Theme } from "../theme.slint";
 import { ModbusTabItem } from "../components/modbus_tab_item.slint";
 import { ModbusQueryGrid } from "../components/modbus_query_grid.slint";
 import { ToolbarButton } from "../components/toolbar_button.slint";
+import { RegisterPicker } from "../components/register_picker.slint";
+import { CatalogMatch } from "../types.slint";
 
 export component ModbusPage inherits VerticalLayout {
     in property <bool> device-connected;
@@ -30,6 +32,15 @@ export component ModbusPage inherits VerticalLayout {
     in property <string> query-edit-hint;
     in property <int> renaming-tab-index;
     in-out property <string> editing-tab-title;
+    in property <string> catalog-status;
+    in-out property <string> catalog-search;
+    in property <[string]> catalog-categories;
+    in-out property <int> catalog-category-index;
+    in property <[string]> catalog-sections;
+    in-out property <int> catalog-section-index;
+    in property <[CatalogMatch]> catalog-matches;
+    in property <int> catalog-selected-match;
+    in property <string> catalog-match-hint;
 
     property <bool> editing-slave-id: false;
 
@@ -48,6 +59,12 @@ export component ModbusPage inherits VerticalLayout {
     callback copy-selected-query();
     callback layout-width-changed(length);
     callback tab-strip-width-changed(length);
+    callback catalog-search-edited(string);
+    callback catalog-category-selected(int);
+    callback catalog-section-selected(int);
+    callback catalog-pick-match(int);
+    callback catalog-register-committed();
+    callback catalog-import-current();
 
     changed active-modbus-tab => {
         root.editing-slave-id = false;
@@ -260,6 +277,23 @@ export component ModbusPage inherits VerticalLayout {
                             font-weight: 700;
                         }
 
+                        RegisterPicker {
+                            catalog-status: root.catalog-status;
+                            catalog-search <=> root.catalog-search;
+                            catalog-categories: root.catalog-categories;
+                            catalog-category-index <=> root.catalog-category-index;
+                            catalog-sections: root.catalog-sections;
+                            catalog-section-index <=> root.catalog-section-index;
+                            catalog-matches: root.catalog-matches;
+                            catalog-selected-match: root.catalog-selected-match;
+                            catalog-match-hint: root.catalog-match-hint;
+                            search-edited(text) => { root.catalog-search-edited(text); }
+                            category-selected(index) => { root.catalog-category-selected(index); }
+                            section-selected(index) => { root.catalog-section-selected(index); }
+                            pick-match(index) => { root.catalog-pick-match(index); }
+                            import-current => { root.catalog-import-current(); }
+                        }
+
                         HorizontalLayout {
                             spacing: 6px;
                             cross-axis-alignment: center;
@@ -289,6 +323,12 @@ export component ModbusPage inherits VerticalLayout {
                                 width: 80px;
                                 text <=> root.query-form-register;
                                 placeholder-text: "40001";
+                                accepted => { root.catalog-register-committed(); }
+                                changed has-focus => {
+                                    if (!self.has-focus) {
+                                        root.catalog-register-committed();
+                                    }
+                                }
                             }
 
                             Text {

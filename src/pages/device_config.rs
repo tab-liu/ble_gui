@@ -752,6 +752,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         ui.set_config_form_register("".into());
         ui.set_config_form_value_type_index(0);
         ui.set_config_form_register_count("1".into());
+        crate::pages::catalog_picker::reset_picker(&ui, &ctx_show_add);
     });
 
     let ui_weak = ui.as_weak();
@@ -832,6 +833,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
             items.push(item);
         }
         write_group_items(&ctx_add, group_index, slave_id, title, builtin, items);
+        crate::pages::catalog_picker::remember_config_form(&ui, &ctx_add);
         clear_config_form(&ui);
         sync_active_to_ui(&ui, &ctx_add);
         touch_poll_policy(&ui, &ctx_add);
@@ -860,6 +862,7 @@ pub fn wire(ui: &MainWindow, ctx: &AppContext) {
         ui.set_config_form_value_type_index(value_type_to_index(item.value_type));
         ui.set_config_form_register_count(item.register_count.to_string().into());
         ui.set_show_add_config_form(true);
+        crate::pages::catalog_picker::reset_picker(&ui, &ctx_edit_item);
     });
 
     let ui_weak = ui.as_weak();

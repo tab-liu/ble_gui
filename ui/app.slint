@@ -17,6 +17,7 @@ import {
     PackDetailView,
     FaultItem,
     FaultHistoryItem,
+    CatalogMatch,
     FirmwarePhase,
     AppPage,
     DialogKind,
@@ -56,6 +57,7 @@ export {
     PackDetailView,
     FaultItem,
     FaultHistoryItem,
+    CatalogMatch,
     Theme,
     Palette,
     ModbusDndApi,
@@ -202,6 +204,16 @@ export component MainWindow inherits Window {
     in-out property <string> config-form-register: "";
     in-out property <int> config-form-value-type-index: 0;
     in-out property <string> config-form-register-count: "1";
+
+    in-out property <string> catalog-status: "";
+    in-out property <string> catalog-search: "";
+    in-out property <[string]> catalog-categories;
+    in-out property <int> catalog-category-index: 0;
+    in-out property <[string]> catalog-sections;
+    in-out property <int> catalog-section-index: 0;
+    in-out property <[CatalogMatch]> catalog-matches;
+    in-out property <int> catalog-selected-match: -1;
+    in-out property <string> catalog-match-hint: "";
 
     in-out property <string> wifi-ssid: "";
     in-out property <string> wifi-password: "";
@@ -362,6 +374,12 @@ export component MainWindow inherits Window {
     callback config-tab-strip-width-changed(length);
     callback wifi-apply();
     callback wifi-scan();
+    callback catalog-search-edited(string);
+    callback catalog-category-selected(int);
+    callback catalog-section-selected(int);
+    callback catalog-pick-match(int);
+    callback catalog-register-committed();
+    callback catalog-import-current();
     callback wifi-select-scan-ap(int);
     callback wifi-select-saved(int);
     callback wifi-remove-saved(int);
@@ -529,6 +547,21 @@ export component MainWindow inherits Window {
                             query-selection-states: root.query-selection-states;
                             renaming-tab-index: root.renaming-tab-index;
                             editing-tab-title <=> root.editing-tab-title;
+                            catalog-status: root.catalog-status;
+                            catalog-search <=> root.catalog-search;
+                            catalog-categories: root.catalog-categories;
+                            catalog-category-index <=> root.catalog-category-index;
+                            catalog-sections: root.catalog-sections;
+                            catalog-section-index <=> root.catalog-section-index;
+                            catalog-matches: root.catalog-matches;
+                            catalog-selected-match: root.catalog-selected-match;
+                            catalog-match-hint: root.catalog-match-hint;
+                            catalog-search-edited(text) => { root.catalog-search-edited(text); }
+                            catalog-category-selected(index) => { root.catalog-category-selected(index); }
+                            catalog-section-selected(index) => { root.catalog-section-selected(index); }
+                            catalog-pick-match(index) => { root.catalog-pick-match(index); }
+                            catalog-register-committed => { root.catalog-register-committed(); }
+                            catalog-import-current => { root.catalog-import-current(); }
                             add-tab-request => {
                                 root.add-modbus-tab-request();
                             }
@@ -634,6 +667,21 @@ export component MainWindow inherits Window {
                             config-form-register <=> root.config-form-register;
                             config-form-value-type-index <=> root.config-form-value-type-index;
                             config-form-register-count <=> root.config-form-register-count;
+                            catalog-status: root.catalog-status;
+                            catalog-search <=> root.catalog-search;
+                            catalog-categories: root.catalog-categories;
+                            catalog-category-index <=> root.catalog-category-index;
+                            catalog-sections: root.catalog-sections;
+                            catalog-section-index <=> root.catalog-section-index;
+                            catalog-matches: root.catalog-matches;
+                            catalog-selected-match: root.catalog-selected-match;
+                            catalog-match-hint: root.catalog-match-hint;
+                            catalog-search-edited(text) => { root.catalog-search-edited(text); }
+                            catalog-category-selected(index) => { root.catalog-category-selected(index); }
+                            catalog-section-selected(index) => { root.catalog-section-selected(index); }
+                            catalog-pick-match(index) => { root.catalog-pick-match(index); }
+                            catalog-register-committed => { root.catalog-register-committed(); }
+                            catalog-import-current => { root.catalog-import-current(); }
                             wifi-ssid <=> root.wifi-ssid;
                             wifi-password <=> root.wifi-password;
                             wifi-apply-busy: root.wifi-apply-busy;
